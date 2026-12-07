@@ -150,7 +150,8 @@ async function openProfile(patientId) {
     return `<li><strong>${escapeHtml(name)}</strong> · ${item.vigente ? "vigente" : "cerrado"} · ${(item.sintomas || []).map(escapeHtml).join(", ") || "sin síntomas asociados en el episodio"}</li>`;
   }).join("") || "<li>Sin diagnósticos asignados</li>";
   const histories = profile.medical_histories.map((item) => `<li>${(item.episodios || []).length} episodio(s) · ${escapeHtml(item._id)}</li>`).join("") || "<li>Sin historia</li>";
-  const labs = profile.laboratory_results.map((item) => `<li>${escapeHtml(item.tipo_examen)} · ${escapeHtml(item.resultado?.parametro)} ${escapeHtml(item.resultado?.valor)}</li>`).join("") || "<li>Sin exámenes</li>";
+  const labText = (r = {}) => (r.prueba ? `${r.prueba}: ${r.informe}` : `${r.parametro} ${r.valor}${r.unidad ? " " + r.unidad : ""}`);
+  const labs = profile.laboratory_results.map((item) => `<li>${escapeHtml(item.tipo_examen)} · ${escapeHtml(labText(item.resultado))}</li>`).join("") || "<li>Sin exámenes</li>";
   const images = profile.images.map((item) => {
     const caption = escapeHtml(item.descripcion_visual?.region_corporal || "región");
     const photo = item.archivo_file_id && item._id
@@ -399,7 +400,7 @@ function assignPayload(formElement) {
 $("#assign-patient").addEventListener("change", (event) => loadHistories(event.target.value, $("#assign-history")));
 $("#assign-diagnosis-select").addEventListener("change", (event) => {
   const diagnosis = catalog.diagnoses.find((item) => item._id === event.target.value);
-  const linked = new Set((diagnosis?.sintomas_ids || []).map(String));
+  const linked = new Set((diagnosis?.sintomas || []).map((item) => String(item.sintoma_id)));
   $$("#symptom-checks input").forEach((input) => { input.checked = linked.has(input.value); });
   $("#assign-diagnosis").dispatchEvent(new Event("input"));
 });

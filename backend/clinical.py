@@ -13,6 +13,7 @@ from typing import Any, Literal
 from bson import ObjectId
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
+from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from .mongo import get_database, serialize_document
@@ -20,6 +21,8 @@ from .mongo import get_database, serialize_document
 router = APIRouter()
 
 LIST_LIMIT = 40
+# Patrón bucket: una historia por paciente y año, con un tope de episodios.
+MAX_EPISODIOS_POR_ANIO = 366
 CATALOG_LIMIT = 500
 
 
@@ -146,7 +149,8 @@ class AssignedDiagnosisCreate(BaseModel):
 
 class LabValue(BaseModel):
     parametro: str = Field(min_length=1, max_length=160)
-    valor: str = Field(min_length=1, max_length=240)
+    valor: str = Field(min_length=1, max_length=4000)
+    unidad: str = Field(default="", max_length=40)
     observaciones: str = Field(default="", max_length=500)
 
 
@@ -201,7 +205,7 @@ def patient_profile(patient_id: str) -> dict[str, Any]:
     reference = _required_id(patient_id, "El paciente")
     database = get_database()
     patient = _patient_or_404(reference)
-    histories = list(database["historias_medicas"].find({"paciente_id": reference}))
+    histories = list(database["historias_medicas"].find({"paciente_id": reference}).sort("anio", 1))
     assigned = list(
         database["diagnosticos_asignados"].find({"paciente_id": reference}).sort("fecha_diagnostico", -1)
     )
@@ -210,7 +214,7 @@ def patient_profile(patient_id: str) -> dict[str, Any]:
         item["_id"]: item
         for item in database["diagnosticos_dermatologicos"].find(
             {"_id": {"$in": diagnosis_ids}},
-            {"nombre": 1, "categoria": 1, "sintomas_ids": 1},
+            {"nombre": 1, "categoria": 1},
         )
     }
     symptom_ids = [
@@ -253,8 +257,6 @@ def create_patient(payload: PatientCreate) -> dict[str, Any]:
         "fecha_defuncion": None,
         "lugar_residencia": payload.lugar_residencia.model_dump(),
         "alergias": [item.model_dump() for item in payload.alergias],
-        "diagnosticos_asignados_ids": [],
-        "historias_clinicas_ids": [],
     }
     for _ in range(5):
         document["codigo_paciente"] = _next_patient_code(database)
@@ -286,25 +288,28 @@ def create_history(patient_id: str, payload: HistoryCreate) -> dict[str, Any]:
     reference = _required_id(patient_id, "El paciente")
     _patient_or_404(reference)
     when = _parse_date(payload.fecha, "La fecha del episodio")
-    document = {
-        "paciente_id": reference,
-        "episodios": [
+    episode = {"fecha": when, "observaciones": payload.observaciones.strip()}
+    # Agrega el episodio al bucket del año (lo crea si no existe). Los episodios
+    # quedan ordenados por fecha y el bucket no pasa de MAX_EPISODIOS_POR_ANIO.
+    try:
+        document = get_database()["historias_medicas"].find_one_and_update(
             {
-                "fecha": when,
-                "observaciones": payload.observaciones.strip(),
-                "diagnosticos_asignados_ids": [],
-                "imagenes_ids": [],
-                "resultados_laboratorio_ids": [],
-            }
-        ],
-    }
-    database = get_database()
-    result = database["historias_medicas"].insert_one(document)
-    database["pacientes"].update_one(
-        {"_id": reference},
-        {"$addToSet": {"historias_clinicas_ids": result.inserted_id}},
-    )
-    document["_id"] = result.inserted_id
+                "paciente_id": reference,
+                "anio": when.year,
+                "n_episodios": {"$lt": MAX_EPISODIOS_POR_ANIO},
+            },
+            {
+                "$push": {"episodios": {"$each": [episode], "$sort": {"fecha": 1}}},
+                "$inc": {"n_episodios": 1},
+            },
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"La historia de {when.year} ya tiene {MAX_EPISODIOS_POR_ANIO} episodios.",
+        ) from exc
     return serialize_document(document)
 
 
@@ -335,18 +340,37 @@ def assign_diagnosis(patient_id: str, payload: AssignedDiagnosisCreate) -> dict[
         "tratamientos_asignados": [],
         "sintomas_ids": symptom_ids,
     }
+    # El diagnóstico apunta al episodio con historia_medica_id + episodio_fecha;
+    # ni la historia ni el paciente guardan arreglos de ids que crezcan sin límite.
     result = database["diagnosticos_asignados"].insert_one(document)
-    episode_index = len(history["episodios"]) - 1
-    database["historias_medicas"].update_one(
-        {"_id": history_id},
-        {"$push": {f"episodios.{episode_index}.diagnosticos_asignados_ids": result.inserted_id}},
-    )
-    database["pacientes"].update_one(
-        {"_id": reference},
-        {"$addToSet": {"diagnosticos_asignados_ids": result.inserted_id}},
-    )
     document["_id"] = result.inserted_id
     return serialize_document(document)
+
+
+def _laboratory_result(payload: LaboratoryCreate) -> dict[str, Any]:
+    """Shape the result by format: a numeric measurement (JSON) or a free-text report (TXT)."""
+    value = payload.resultado
+    if payload.formato == "TXT":
+        return {
+            "prueba": value.parametro.strip(),
+            "informe": value.valor.strip(),
+            "observaciones": value.observaciones.strip(),
+        }
+    try:
+        number = float(value.valor.replace(",", "."))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Un resultado JSON debe tener un valor numérico; use formato TXT para informes de texto.",
+        ) from exc
+    result: dict[str, Any] = {
+        "parametro": value.parametro.strip(),
+        "valor": number,
+        "observaciones": value.observaciones.strip(),
+    }
+    if value.unidad.strip():
+        result["unidad"] = value.unidad.strip()
+    return result
 
 
 @router.post("/api/patients/{patient_id}/laboratory", status_code=201)
@@ -354,7 +378,7 @@ def create_laboratory(patient_id: str, payload: LaboratoryCreate) -> dict[str, A
     reference = _required_id(patient_id, "El paciente")
     history_id = _required_id(payload.historia_medica_id, "La historia")
     _patient_or_404(reference)
-    history = _history_for_patient(reference, history_id)
+    _history_for_patient(reference, history_id)
     when = _parse_date(payload.fecha, "La fecha del examen")
     document = {
         "paciente_id": reference,
@@ -362,15 +386,9 @@ def create_laboratory(patient_id: str, payload: LaboratoryCreate) -> dict[str, A
         "fecha": when,
         "tipo_examen": payload.tipo_examen.strip(),
         "formato": payload.formato,
-        "resultado": payload.resultado.model_dump(),
+        "resultado": _laboratory_result(payload),
     }
-    database = get_database()
-    result = database["resultados_laboratorio"].insert_one(document)
-    episode_index = len(history["episodios"]) - 1
-    database["historias_medicas"].update_one(
-        {"_id": history_id},
-        {"$push": {f"episodios.{episode_index}.resultados_laboratorio_ids": result.inserted_id}},
-    )
+    result = get_database()["resultados_laboratorio"].insert_one(document)
     document["_id"] = result.inserted_id
     return serialize_document(document)
 
@@ -396,7 +414,7 @@ def list_diagnosis_catalog(
     return _find_page(
         "diagnosticos_dermatologicos",
         query,
-        {"nombre": 1, "categoria": 1, "descripcion": 1, "sintomas_ids": 1},
+        {"nombre": 1, "categoria": 1, "descripcion": 1, "sintomas": 1},
         [("nombre", 1)],
         limit=CATALOG_LIMIT,
     )

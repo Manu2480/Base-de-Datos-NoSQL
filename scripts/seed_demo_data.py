@@ -47,6 +47,11 @@ def seed() -> None:
     laboratory_ids = [ObjectId(), ObjectId(), ObjectId()]
     user_ids = [ObjectId(), ObjectId()]
 
+    symptom_names = ["Picazón", "Descamación", "Enrojecimiento", "Placas"]
+
+    def symptoms(*indexes: int) -> list[dict]:
+        return [{"sintoma_id": symptom_ids[i], "nombre": symptom_names[i]} for i in indexes]
+
     collections = {
         "sintomas": [
             {"_id": symptom_ids[0], "nombre": "Picazón", "descripcion": "Sensación de irritación y necesidad de rascarse."},
@@ -60,7 +65,7 @@ def seed() -> None:
                 "nombre": "Psoriasis",
                 "categoria": "Inflamatoria y autoinmune",
                 "descripcion": "Afección inflamatoria crónica con placas eritematosas y escamas.",
-                "sintomas_ids": symptom_ids[:],
+                "sintomas": symptoms(0, 1, 2, 3),
                 "manifestaciones_visuales": ["Placas rojizas", "Escamas blanquecinas"],
                 "tratamientos_ids": [treatment_ids[0]],
             },
@@ -69,7 +74,7 @@ def seed() -> None:
                 "nombre": "Dermatitis atópica",
                 "categoria": "Inflamatoria y autoinmune",
                 "descripcion": "Afección inflamatoria asociada con picazón, resequedad y enrojecimiento.",
-                "sintomas_ids": [symptom_ids[0], symptom_ids[2]],
+                "sintomas": symptoms(0, 2),
                 "manifestaciones_visuales": ["Piel seca", "Eritema"],
                 "tratamientos_ids": [treatment_ids[1]],
             },
@@ -125,18 +130,16 @@ def seed() -> None:
                 "_id": patient_ids[0], "codigo_paciente": "DEMO-001", "nombre_completo": "Paciente Ficticio A",
                 "fecha_nacimiento": utc(1990, 5, 20), "lugar_residencia": {"pais": "Colombia", "ciudad": "Manizales"},
                 "fecha_defuncion": None, "alergias": [{"sustancia": "Penicilina", "reaccion": "Erupción cutánea ficticia"}],
-                "diagnosticos_asignados_ids": assigned_ids[:2], "historias_clinicas_ids": [history_ids[0]],
             },
             {
                 "_id": patient_ids[1], "codigo_paciente": "DEMO-002", "nombre_completo": "Paciente Ficticio B",
                 "fecha_nacimiento": utc(1985, 9, 12), "lugar_residencia": {"pais": "Colombia", "ciudad": "Manizales"},
-                "fecha_defuncion": None, "alergias": [], "diagnosticos_asignados_ids": [assigned_ids[2]],
-                "historias_clinicas_ids": [history_ids[1]],
+                "fecha_defuncion": None, "alergias": [],
             },
         ],
         "historias_medicas": [
-            {"_id": history_ids[0], "paciente_id": patient_ids[0], "episodios": [{"fecha": utc(2026, 3, 15), "diagnosticos_asignados_ids": assigned_ids[:2], "observaciones": "Registro sintético de demostración.", "imagenes_ids": [], "resultados_laboratorio_ids": laboratory_ids[:2]}]},
-            {"_id": history_ids[1], "paciente_id": patient_ids[1], "episodios": [{"fecha": utc(2026, 4, 2), "diagnosticos_asignados_ids": [assigned_ids[2]], "observaciones": "Registro sintético de demostración.", "imagenes_ids": [], "resultados_laboratorio_ids": [laboratory_ids[2]]}]},
+            {"_id": history_ids[0], "paciente_id": patient_ids[0], "anio": 2026, "n_episodios": 2, "episodios": [{"fecha": utc(2026, 3, 15), "observaciones": "Registro sintético de demostración."}, {"fecha": utc(2026, 4, 15), "observaciones": "Control sintético de demostración."}]},
+            {"_id": history_ids[1], "paciente_id": patient_ids[1], "anio": 2026, "n_episodios": 1, "episodios": [{"fecha": utc(2026, 4, 2), "observaciones": "Registro sintético de demostración."}]},
         ],
         "diagnosticos_asignados": [
             {"_id": assigned_ids[0], "paciente_id": patient_ids[0], "historia_medica_id": history_ids[0], "episodio_fecha": utc(2026, 3, 15), "diagnostico_id": diagnosis_ids[0], "fecha_diagnostico": utc(2026, 3, 15), "vigente": True, "observaciones": "Registro ficticio.", "tratamientos_asignados": [{"tratamiento_id": treatment_ids[0], "fecha_inicio": utc(2026, 3, 15), "fecha_fin": None, "vigente": True, "medicamentos": [{"medicamento_id": medication_ids[0], "cantidad": "Capa fina", "frecuencia": "Según indicación"}]}]},
@@ -144,9 +147,9 @@ def seed() -> None:
             {"_id": assigned_ids[2], "paciente_id": patient_ids[1], "historia_medica_id": history_ids[1], "episodio_fecha": utc(2026, 4, 2), "diagnostico_id": diagnosis_ids[1], "fecha_diagnostico": utc(2026, 4, 2), "vigente": True, "observaciones": "Registro ficticio.", "tratamientos_asignados": []},
         ],
         "resultados_laboratorio": [
-            {"_id": laboratory_ids[0], "paciente_id": patient_ids[0], "historia_medica_id": history_ids[0], "fecha": utc(2026, 3, 15), "tipo_examen": "Hemograma", "formato": "JSON", "resultado": {"hemoglobina": {"valor": 14.2, "unidad": "g/dL"}, "observaciones": "Dato sintético."}},
-            {"_id": laboratory_ids[1], "paciente_id": patient_ids[0], "historia_medica_id": history_ids[0], "fecha": utc(2026, 4, 15), "tipo_examen": "Proteína C reactiva", "formato": "JSON", "resultado": {"valor": 2.1, "unidad": "mg/L", "observaciones": "Dato sintético."}},
-            {"_id": laboratory_ids[2], "paciente_id": patient_ids[1], "historia_medica_id": history_ids[1], "fecha": utc(2026, 4, 2), "tipo_examen": "Perfil básico", "formato": "JSON", "resultado": {"observaciones": "Dato sintético de demostración."}},
+            {"_id": laboratory_ids[0], "paciente_id": patient_ids[0], "historia_medica_id": history_ids[0], "fecha": utc(2026, 3, 15), "tipo_examen": "Hemograma", "formato": "JSON", "resultado": {"parametro": "Hemoglobina", "valor": 14.2, "unidad": "g/dL", "observaciones": "Dato sintético."}},
+            {"_id": laboratory_ids[1], "paciente_id": patient_ids[0], "historia_medica_id": history_ids[0], "fecha": utc(2026, 4, 15), "tipo_examen": "Proteína C reactiva", "formato": "JSON", "resultado": {"parametro": "PCR", "valor": 2.1, "unidad": "mg/L", "observaciones": "Dato sintético."}},
+            {"_id": laboratory_ids[2], "paciente_id": patient_ids[1], "historia_medica_id": history_ids[1], "fecha": utc(2026, 4, 2), "tipo_examen": "Biopsia de piel", "formato": "TXT", "resultado": {"prueba": "Histopatología", "informe": "Informe sintético de demostración.", "observaciones": "Dato sintético."}},
         ],
         "usuarios": [
             {"_id": user_ids[0], "nombre": "Usuario Demo A", "correo": "demo.a@example.invalid", "historial_consultas": []},

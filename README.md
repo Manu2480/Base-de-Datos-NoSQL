@@ -96,6 +96,17 @@ Por defecto se usa el MongoDB local del contenedor. Esta opción sirve para la A
 
 La ingesta que genera embeddings requiere `JINA_API_KEY`; las respuestas RAG también requieren `GROQ_API_KEY`. Añada esos valores al `.env` si va a usar esas funciones. No publique ese archivo ni lo incluya en la imagen Docker.
 
+## Mejoras tras la revisión de la Entrega I
+
+El detalle, con los textos para el informe, está en [docs/ENTREGA_II_CAMBIOS.md](docs/ENTREGA_II_CAMBIOS.md). En resumen:
+
+- Diagnósticos con síntomas embebidos (`{sintoma_id, nombre}`), pacientes sin arreglos de ids, historias en buckets por año y resultados de laboratorio polimórficos.
+- Validadores `$jsonSchema` en las 14 colecciones; `chunks` exige `idioma` y `fecha`.
+- Cada búsqueda queda registrada en `consultas` con los chunks, su puntaje y su posición.
+- Experimento de chunking medible: `python -m backend.evaluate_chunking` calcula Hit@1/3/5, MRR y pasaje completo por estrategia con el [conjunto de referencia](datos/conocimiento/evaluacion/consultas_referencia.json).
+- Corpus documentado en [datos/conocimiento/CORPUS.md](datos/conocimiento/CORPUS.md) (`python scripts/resumen_corpus.py`).
+- Evidencia del clúster: `python scripts/verificar_atlas.py > docs/evidencia_atlas.txt`.
+
 ## ENTREGA II
 
 La API ampliada, el frontend, la fragmentación/ingesta RAG, la búsqueda multimodal y sus pruebas están conservados como base de implementación para la segunda entrega. Sus archivos están identificados con la etiqueta `ENTREGA II`.

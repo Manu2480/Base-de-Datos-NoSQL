@@ -880,16 +880,42 @@ function construirTratamiento(t, fechaEp, pac) {
   };
 }
 
+// "IgE total (UI/mL)" -> { parametro: 'IgE total', unidad: 'UI/mL' }
+function separarUnidad(parametro) {
+  const m = parametro.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  return m ? { parametro: m[1], unidad: m[2] } : { parametro, unidad: '' };
+}
+
+// Resultado polimórfico según el formato del examen (ver validador en 01-esquema.js)
+function construirResultado(l) {
+  if (l.formato === 'JSON') {
+    const { parametro, unidad } = separarUnidad(l.parametro);
+    const r = { parametro, valor: l.valor, observaciones: l.observaciones || '' };
+    if (unidad) r.unidad = unidad;
+    return r;
+  }
+  return { prueba: l.parametro, informe: String(l.valor), observaciones: l.observaciones || '' };
+}
+
 PACIENTES.forEach((p) => {
   const pid = new ObjectId();
-  const hid = new ObjectId();
   const dxaDelPaciente = [];
-  const historia = { _id: hid, paciente_id: pid, episodios: [] };
+  // Patrón bucket: una historia por año, creada al llegar el primer episodio de ese año
+  const historiasPorAnio = {};
+  function historiaDelAnio(fecha) {
+    const anio = fecha.getUTCFullYear();
+    if (!historiasPorAnio[anio]) {
+      historiasPorAnio[anio] = { _id: new ObjectId(), paciente_id: pid, anio, n_episodios: 0, episodios: [] };
+    }
+    return historiasPorAnio[anio];
+  }
   let nImg = 0;
 
   p.episodios.forEach((ep) => {
     const fechaEp = F(ep.fecha);
-    const episodio = { fecha: fechaEp, observaciones: ep.observaciones, diagnosticos_asignados_ids: [], imagenes_ids: [], resultados_laboratorio_ids: [] };
+    const historia = historiaDelAnio(fechaEp);
+    const hid = historia._id;
+    const episodio = { fecha: fechaEp, observaciones: ep.observaciones };
 
     ep.dx.forEach((d) => {
       const dxCat = req(DX, d.nombre, 'Diagnóstico');
@@ -902,7 +928,6 @@ PACIENTES.forEach((p) => {
       };
       docs.diagnosticos_asignados.push(doc);
       dxaDelPaciente.push({ nombre: d.nombre, doc });
-      episodio.diagnosticos_asignados_ids.push(doc._id);
     });
 
     ep.seg.forEach((s) => {
@@ -913,17 +938,13 @@ PACIENTES.forEach((p) => {
         if (!previo.doc.vigente && tr.vigente) throw new Error(`${p.codigo}: tratamiento vigente sobre diagnóstico cerrado`);
         previo.doc.tratamientos_asignados.push(tr);
       });
-      if (!episodio.diagnosticos_asignados_ids.some((id) => id.equals(previo.doc._id))) episodio.diagnosticos_asignados_ids.push(previo.doc._id);
     });
 
     ep.labs.forEach((l) => {
-      const doc = {
+      docs.resultados_laboratorio.push({
         _id: new ObjectId(), paciente_id: pid, historia_medica_id: hid, fecha: fechaEp,
-        tipo_examen: l.tipo, formato: l.formato,
-        resultado: { parametro: l.parametro, valor: l.valor, observaciones: l.observaciones || '' },
-      };
-      docs.resultados_laboratorio.push(doc);
-      episodio.resultados_laboratorio_ids.push(doc._id);
+        tipo_examen: l.tipo, formato: l.formato, resultado: construirResultado(l),
+      });
     });
 
     ep.imgs.forEach((im) => {
@@ -938,20 +959,18 @@ PACIENTES.forEach((p) => {
         descripcion_visual: { colores, texturas, region_corporal: im.region },
       };
       docs.imagenes.push(doc);
-      episodio.imagenes_ids.push(doc._id);
     });
 
     historia.episodios.push(episodio);
+    historia.n_episodios += 1;
   });
 
-  docs.historias_medicas.push(historia);
+  Object.values(historiasPorAnio).forEach((h) => docs.historias_medicas.push(h));
   docs.pacientes.push({
     _id: pid, codigo_paciente: p.codigo, nombre_completo: p.nombre,
     fecha_nacimiento: F(p.nacimiento), fecha_defuncion: p.defuncion ? F(p.defuncion) : null,
     lugar_residencia: { pais: p.residencia[0], ciudad: p.residencia[1] },
     alergias: p.alergias.map(([sustancia, reaccion]) => ({ sustancia, reaccion })),
-    diagnosticos_asignados_ids: dxaDelPaciente.map((x) => x.doc._id),
-    historias_clinicas_ids: [hid],
   });
 });
 

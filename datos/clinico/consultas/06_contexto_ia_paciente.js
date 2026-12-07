@@ -28,7 +28,8 @@ if (!pac) throw new Error('Paciente no encontrado');
 const dxa = db.diagnosticos_asignados.find({ paciente_id: pac._id }).toArray()
   .sort((a, b) => a.fecha_diagnostico - b.fecha_diagnostico);
 const labs = db.resultados_laboratorio.find({ paciente_id: pac._id }).toArray().sort((a, b) => b.fecha - a.fecha);
-const historia = db.historias_medicas.findOne({ paciente_id: pac._id });
+// Historias en buckets por año: se leen todas las del paciente con idx_historia_paciente_anio
+const historias = db.historias_medicas.find({ paciente_id: pac._id }).sort({ anio: 1 }).toArray();
 
 const medsVigentes = [];
 dxa.forEach((d) => d.tratamientos_asignados.filter((t) => t.vigente).forEach((t) => t.medicamentos.forEach((m) => {
@@ -41,12 +42,16 @@ lineas.push(`PACIENTE ${pac.codigo_paciente} · ${pac.nombre_completo} · ${edad
 lineas.push(`ALERGIAS: ${pac.alergias.length ? pac.alergias.map((a) => `${a.sustancia} (${a.reaccion})`).join('; ') : 'ninguna conocida'}`);
 lineas.push(`MEDICAMENTOS VIGENTES: ${medsVigentes.length ? medsVigentes.map((m) => `${m.nombre} [${m.pauta}] por ${m.por}`).join('; ') : 'ninguno'}`);
 lineas.push('HISTORIA CLÍNICA:');
-const episodios = historia.episodios.slice().sort((a, b) => a.fecha - b.fecha);
+const episodios = historias.flatMap((h) => h.episodios).sort((a, b) => a.fecha - b.fecha);
+const mismaFecha = (a, b) => a && b && a.getTime() === b.getTime();
 episodios.forEach((ep, idx) => {
   const siguiente = episodios[idx + 1] ? episodios[idx + 1].fecha : new Date(8.64e15);
   lineas.push(`  - ${fmt(ep.fecha)}: ${ep.observaciones}`);
-  ep.diagnosticos_asignados_ids.forEach((id) => {
-    const d = dxa.find((x) => x._id.equals(id));
+  // Diagnósticos del episodio: los asignados en esa fecha y los de seguimiento,
+  // es decir, los que reciben un tratamiento nuevo entre este episodio y el siguiente.
+  const delEpisodio = dxa.filter((d) => mismaFecha(d.episodio_fecha, ep.fecha)
+    || d.tratamientos_asignados.some((t) => t.fecha_inicio >= ep.fecha && t.fecha_inicio < siguiente));
+  delEpisodio.forEach((d) => {
     const nuevo = d.fecha_diagnostico.getTime() === ep.fecha.getTime();
     lineas.push(`      Dx${nuevo ? '' : ' (seguimiento)'}: ${DX[d.diagnostico_id.toString()].nombre} (${d.vigente ? 'VIGENTE' : 'resuelto'}). ${nuevo ? d.observaciones : ''}`);
     // tratamientos iniciados en este episodio (entre esta fecha y el siguiente episodio)
@@ -56,8 +61,11 @@ episodios.forEach((ep, idx) => {
         lineas.push(`      Tto: ${TR[t.tratamiento_id.toString()].nombre}${meds ? ' [' + meds + ']' : ''} ${fmt(t.fecha_inicio)} → ${fmt(t.fecha_fin)}${t.observaciones ? ' · ' + t.observaciones : ''}`);
       });
   });
-  labs.filter((l) => ep.resultados_laboratorio_ids.some((id) => id.equals(l._id))).forEach((l) => {
-    lineas.push(`      Lab: ${l.tipo_examen} · ${l.resultado.parametro} = ${l.resultado.valor}${l.resultado.observaciones ? ' (' + l.resultado.observaciones + ')' : ''}`);
+  labs.filter((l) => mismaFecha(l.fecha, ep.fecha)).forEach((l) => {
+    // resultado polimórfico: cuantitativo (JSON) o informe (TXT)
+    const r = l.resultado;
+    const valor = l.formato === 'JSON' ? `${r.parametro} = ${r.valor}${r.unidad ? ' ' + r.unidad : ''}` : `${r.prueba}: ${r.informe}`;
+    lineas.push(`      Lab: ${l.tipo_examen} · ${valor}${r.observaciones ? ' (' + r.observaciones + ')' : ''}`);
   });
 });
 
@@ -78,7 +86,7 @@ db.diagnosticos_asignados.find({ diagnostico_id: { $in: dxa.map((d) => d.diagnos
   });
 
 const candidatos = Object.values(DX).map((d) => {
-  const sids = d.sintomas_ids.map((x) => x.toString());
+  const sids = d.sintomas.map((x) => x.sintoma_id.toString());
   const coinc = sids.filter((s) => idsSint.includes(s));
   if (!coinc.length) return null;
   const cobertura = coinc.length / idsSint.length;

@@ -12,110 +12,293 @@ from .mongo import COLLECTIONS, close_client, get_database
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
-COLLECTION_VALIDATORS = {
-    "documentos_conocimiento": {
-        "$jsonSchema": {
-            "bsonType": "object",
-            "required": ["nombre_archivo", "tipo_documento", "idioma", "contenido_texto", "fecha"],
-            "properties": {
-                "nombre_archivo": {"bsonType": "string", "minLength": 1},
-                "tipo_documento": {"bsonType": "string"},
-                "idioma": {"bsonType": "string"},
-                "contenido_texto": {"bsonType": "string", "minLength": 1},
-                "fecha": {"bsonType": "date"},
-                "titulo": {"bsonType": "string"},
-                "tema": {"bsonType": "string"},
-                "categoria": {"bsonType": "string"},
-                "fuente": {"bsonType": "string"},
-                "diagnostico_id": {"bsonType": "objectId"},
-            },
-        }
-    },
-    "chunks": {
-        "$jsonSchema": {
-            "bsonType": "object",
-            "required": [
-                "doc_id",
-                "chunk_index",
-                "estrategia_chunking",
-                "chunk_texto",
-                "embedding",
-                "modelo",
-            ],
-            "properties": {
-                "doc_id": {"bsonType": "objectId"},
-                "chunk_index": {"bsonType": ["int", "long"], "minimum": 0},
-                "estrategia_chunking": {
-                    "enum": ["fixed-size", "sentence-aware", "semantic"]
-                },
-                "chunk_texto": {"bsonType": "string", "minLength": 1},
-                "embedding": {
-                    "bsonType": "array",
-                    "minItems": 1024,
-                    "maxItems": 1024,
-                    "items": {"bsonType": ["double", "int", "long"]},
-                },
-                "modelo": {"bsonType": "string"},
-                "idioma": {"bsonType": "string"},
-                "fecha": {"bsonType": "date"},
-                "fecha_ingesta": {"bsonType": "date"},
-                "contenido_sha256": {"bsonType": "string"},
-            },
-        }
-    },
-    "imagenes": {
-        "$jsonSchema": {
-            "bsonType": "object",
-            "required": ["archivo", "descripcion_visual"],
-            "properties": {
-                "archivo": {"bsonType": "string", "minLength": 1},
-                "archivo_file_id": {"bsonType": "objectId"},
-                "modelo_embedding": {"bsonType": "string"},
-                "embedding_visual": {
-                    "bsonType": "array",
-                    "minItems": 1024,
-                    "maxItems": 1024,
-                    "items": {"bsonType": ["double", "int", "long"]},
-                },
-            },
-        }
-    },
+# Tipos reutilizables. Deben coincidir con datos/clinico/init/01-esquema.js,
+# porque init_db se ejecuta al arrancar la API y actualiza los validadores.
+S = {"bsonType": "string"}
+OID = {"bsonType": "objectId"}
+OIDN = {"bsonType": ["objectId", "null"]}
+DATE = {"bsonType": "date"}
+DATEN = {"bsonType": ["date", "null"]}
+BOOL = {"bsonType": "bool"}
+INT = {"bsonType": ["int", "long"]}
+NUM = {"bsonType": ["double", "int", "long", "decimal"]}
+VECTOR_1024 = {
+    "bsonType": "array",
+    "minItems": 1024,
+    "maxItems": 1024,
+    "items": {"bsonType": ["double", "int", "long"]},
 }
+STRATEGY = {"enum": ["fixed-size", "sentence-aware", "semantic"]}
+MAX_EPISODIOS_POR_ANIO = 366
 
 
-def _allow_unassigned_diagnosis(database) -> None:
-    """Un episodio puede quedar sin diagnóstico del catálogo: diagnostico_id es null."""
-    spec = next(
-        database.list_collections(filter={"name": "diagnosticos_asignados"}),
-        None,
-    )
-    if spec is None:
-        return
-    schema = (spec.get("options") or {}).get("validator", {}).get("$jsonSchema")
-    if not isinstance(schema, dict):
-        return
-    properties = schema.setdefault("properties", {})
-    diagnosis = properties.get("diagnostico_id") or {}
-    kinds = diagnosis.get("bsonType")
-    if kinds == "objectId":
-        kinds = ["objectId"]
-    if isinstance(kinds, list) and "null" in kinds and "diagnostico_id" not in schema.get("required", []):
-        return
-    properties["diagnostico_id"] = {"bsonType": ["objectId", "null"]}
-    required = [name for name in schema.get("required", []) if name != "diagnostico_id"]
+def arr(items: dict) -> dict:
+    return {"bsonType": "array", "items": items}
+
+
+def obj(required: list[str], properties: dict) -> dict:
+    schema = {"bsonType": "object", "properties": properties}
     if required:
         schema["required"] = required
-    else:
-        schema.pop("required", None)
-    database.command(
+    return schema
+
+
+def _laboratory_schema() -> dict:
+    """Polymorphic result: its shape depends on the exam format."""
+    schema = obj(
+        ["paciente_id", "historia_medica_id", "fecha", "tipo_examen", "formato", "resultado"],
         {
-            "collMod": "diagnosticos_asignados",
-            "validator": {"$jsonSchema": schema},
-            "validationLevel": "strict",
-            "validationAction": "error",
-        }
+            "paciente_id": OID,
+            "historia_medica_id": OID,
+            "fecha": DATE,
+            "tipo_examen": S,
+            "formato": {"enum": ["JSON", "TXT"]},
+            "resultado": {"bsonType": "object"},
+        },
     )
-    logger.info("diagnosticos_asignados admite diagnostico_id nulo.")
+    schema["oneOf"] = [
+        {
+            "properties": {
+                "formato": {"enum": ["JSON"]},
+                "resultado": obj(
+                    ["parametro", "valor"],
+                    {"parametro": S, "valor": NUM, "unidad": S, "observaciones": S},
+                ),
+            }
+        },
+        {
+            "properties": {
+                "formato": {"enum": ["TXT"]},
+                "resultado": obj(
+                    ["prueba", "informe"],
+                    {"prueba": S, "informe": S, "observaciones": S},
+                ),
+            }
+        },
+    ]
+    return schema
+
+
+SCHEMAS: dict[str, dict] = {
+    "sintomas": obj(["nombre"], {"nombre": S, "descripcion": S}),
+    "diagnosticos_dermatologicos": obj(
+        ["nombre", "categoria"],
+        {
+            "nombre": S,
+            "categoria": S,
+            "descripcion": S,
+            "manifestaciones_visuales": arr(S),
+            "sintomas": arr(obj(["sintoma_id", "nombre"], {"sintoma_id": OID, "nombre": S})),
+            "tratamientos_ids": arr(OID),
+        },
+    ),
+    "tratamientos": obj(
+        ["nombre", "diagnosticos_ids"],
+        {
+            "nombre": S,
+            "descripcion": S,
+            "diagnosticos_ids": arr(OID),
+            "indicaciones": arr(S),
+            "precauciones": arr(S),
+            "medicamentos": arr(
+                obj(
+                    ["medicamento_id"],
+                    {
+                        "medicamento_id": OID,
+                        "pautas_generales": arr(
+                            obj(
+                                ["grupo_poblacional", "cantidad", "frecuencia"],
+                                {"grupo_poblacional": S, "cantidad": S, "frecuencia": S},
+                            )
+                        ),
+                    },
+                )
+            ),
+        },
+    ),
+    "medicamentos": obj(
+        ["nombre", "principio_activo"],
+        {
+            "nombre": S,
+            "principio_activo": S,
+            "indicaciones": arr(S),
+            "contraindicaciones": arr(S),
+            "interacciones": arr(
+                obj(
+                    ["medicamento_relacionado_id", "descripcion"],
+                    {"medicamento_relacionado_id": OID, "descripcion": S},
+                )
+            ),
+        },
+    ),
+    "pacientes": obj(
+        ["codigo_paciente", "nombre_completo", "fecha_nacimiento"],
+        {
+            "codigo_paciente": S,
+            "nombre_completo": S,
+            "fecha_nacimiento": DATE,
+            "fecha_defuncion": DATEN,
+            "lugar_residencia": obj(["pais", "ciudad"], {"pais": S, "ciudad": S}),
+            "alergias": arr(obj(["sustancia"], {"sustancia": S, "reaccion": S})),
+        },
+    ),
+    "diagnosticos_asignados": obj(
+        ["paciente_id", "historia_medica_id", "fecha_diagnostico", "vigente"],
+        {
+            "paciente_id": OID,
+            "historia_medica_id": OID,
+            "episodio_fecha": DATE,
+            "diagnostico_id": OIDN,
+            "fecha_diagnostico": DATE,
+            "vigente": BOOL,
+            "observaciones": S,
+            "sintomas_ids": arr(OID),
+            "tratamientos_asignados": arr(
+                obj(
+                    ["tratamiento_id", "fecha_inicio", "vigente"],
+                    {
+                        "tratamiento_id": OID,
+                        "fecha_inicio": DATE,
+                        "fecha_fin": DATEN,
+                        "vigente": BOOL,
+                        "observaciones": S,
+                        "medicamentos": arr(
+                            obj(
+                                ["medicamento_id"],
+                                {"medicamento_id": OID, "cantidad": S, "frecuencia": S},
+                            )
+                        ),
+                    },
+                )
+            ),
+        },
+    ),
+    "historias_medicas": obj(
+        ["paciente_id", "anio", "episodios", "n_episodios"],
+        {
+            "paciente_id": OID,
+            "anio": INT,
+            "n_episodios": INT,
+            "episodios": {
+                "bsonType": "array",
+                "maxItems": MAX_EPISODIOS_POR_ANIO,
+                "items": obj(["fecha"], {"fecha": DATE, "observaciones": S}),
+            },
+        },
+    ),
+    "imagenes": obj(
+        ["archivo", "embedding_visual", "fecha_registro"],
+        {
+            "paciente_id": OIDN,
+            "historia_medica_id": OIDN,
+            "episodio_fecha": DATEN,
+            "diagnostico_id": OIDN,
+            "archivo": {"bsonType": "string", "minLength": 1},
+            "archivo_file_id": OID,
+            "embedding_visual": VECTOR_1024,
+            "modelo_embedding": S,
+            "fecha_registro": DATE,
+            "descripcion_visual": obj(
+                [], {"colores": arr(S), "texturas": arr(S), "region_corporal": S}
+            ),
+        },
+    ),
+    "resultados_laboratorio": _laboratory_schema(),
+    "documentos_conocimiento": obj(
+        ["nombre_archivo", "tipo_documento", "idioma", "contenido_texto", "fecha"],
+        {
+            "nombre_archivo": {"bsonType": "string", "minLength": 1},
+            "tipo_documento": S,
+            "idioma": {"enum": ["es", "en"]},
+            "contenido_texto": {"bsonType": "string", "minLength": 1},
+            "fecha": DATE,
+            "titulo": S,
+            "tema": S,
+            "categoria": S,
+            "fuente": {"bsonType": ["string", "null"]},
+            "diagnostico_id": OID,
+        },
+    ),
+    # idioma y fecha son obligatorios porque chunks_vector_index filtra por ellos.
+    "chunks": obj(
+        [
+            "doc_id",
+            "chunk_index",
+            "estrategia_chunking",
+            "chunk_texto",
+            "embedding",
+            "modelo",
+            "idioma",
+            "fecha",
+        ],
+        {
+            "doc_id": OID,
+            "chunk_index": {"bsonType": ["int", "long"], "minimum": 0},
+            "estrategia_chunking": STRATEGY,
+            "chunk_texto": {"bsonType": "string", "minLength": 1},
+            "embedding": VECTOR_1024,
+            "modelo": S,
+            "idioma": {"enum": ["es", "en"]},
+            "fecha": DATE,
+            "fecha_ingesta": DATE,
+            "contenido_sha256": S,
+        },
+    ),
+    "usuarios": obj(
+        ["nombre", "correo"],
+        {
+            "nombre": S,
+            "correo": S,
+            "historial_consultas": {"bsonType": "array", "maxItems": 50},
+        },
+    ),
+    # Trazabilidad: una consulta por documento, con los chunks recuperados,
+    # su puntaje y su posición. Es la base para medir Hit@k por estrategia.
+    "consultas": obj(
+        ["texto", "modo", "top_k", "resultados", "fecha"],
+        {
+            "texto": S,
+            "modo": {"enum": ["text", "vector", "rag"]},
+            "estrategia_chunking": {"enum": ["fixed-size", "sentence-aware", "semantic", None]},
+            "top_k": INT,
+            "modelo": S,
+            "origen": {"enum": ["api", "experimento"]},
+            "consulta_referencia_id": S,
+            "experimento_id": S,
+            "latencia_ms": NUM,
+            "fecha": DATE,
+            "filtros": {"bsonType": "object"},
+            "resultados": arr(
+                obj(
+                    ["rank", "score"],
+                    {
+                        "rank": INT,
+                        "score": NUM,
+                        "chunk_id": OID,
+                        "doc_id": OID,
+                        "nombre_archivo": S,
+                    },
+                )
+            ),
+            "hit_documento": BOOL,
+            "hit_pasaje": BOOL,
+        },
+    ),
+    "evaluaciones": obj(
+        ["experimento_id", "estrategia_chunking", "modelo", "metricas", "fecha"],
+        {
+            "experimento_id": S,
+            "estrategia_chunking": STRATEGY,
+            "modelo": S,
+            "top_k": INT,
+            "metricas": {"bsonType": "object"},
+            "por_consulta": {"bsonType": "array"},
+            "fecha": DATE,
+        },
+    ),
+}
+
+COLLECTION_VALIDATORS = {name: {"$jsonSchema": schema} for name, schema in SCHEMAS.items()}
 
 
 def initialize() -> None:
@@ -178,11 +361,24 @@ def initialize() -> None:
     database["pacientes"].create_index(
         [("codigo_paciente", 1)], unique=True, sparse=True, name="idx_codigo_paciente"
     )
-    database["historias_medicas"].create_index([("paciente_id", 1)], name="idx_historia_paciente")
+    database["historias_medicas"].create_index(
+        [("paciente_id", 1), ("anio", 1)], unique=True, name="idx_historia_paciente_anio"
+    )
+    database["diagnosticos_dermatologicos"].create_index(
+        [("sintomas.nombre", 1)], name="idx_dx_sintoma_nombre"
+    )
+    database["consultas"].create_index([("fecha", -1)], name="idx_consultas_fecha")
+    database["consultas"].create_index(
+        [("experimento_id", 1), ("estrategia_chunking", 1)], name="idx_consultas_experimento"
+    )
+    database["evaluaciones"].create_index(
+        [("experimento_id", 1), ("estrategia_chunking", 1)],
+        unique=True,
+        name="idx_evaluacion_experimento_estrategia",
+    )
     database["resultados_laboratorio"].create_index(
         [("paciente_id", 1), ("fecha", -1)], name="idx_laboratorio_paciente_fecha"
     )
-    _allow_unassigned_diagnosis(database)
     logger.info("Índices normales y de texto listos.")
     logger.info(
         "En Atlas, cree también chunks_vector_index e imagenes_vector_index con "

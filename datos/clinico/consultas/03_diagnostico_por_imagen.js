@@ -56,7 +56,7 @@ const pesoTotal = Object.values(votos).reduce((s, x) => s + x.peso, 0);
 const candidatos = Object.values(votos)
   .map((x) => {
     const dx = db.diagnosticos_dermatologicos.findOne({ _id: x.diagnostico_id });
-    const sint = db.sintomas.find({ _id: { $in: dx.sintomas_ids } }).toArray().map((s) => s.nombre);
+    const sint = dx.sintomas.map((s) => s.nombre); // embebidos: sin consulta extra
     return {
       diagnostico: x.diagnostico, categoria: dx.categoria, votos: x.votos,
       confianza: Math.round((x.peso / pesoTotal) * 100) / 100, max_similitud: x.max_similitud,

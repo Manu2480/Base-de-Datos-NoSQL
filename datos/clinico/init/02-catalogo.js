@@ -480,7 +480,7 @@ const S_ = mapa(sintomasDocs, 'nombre');
 
 const dxDocs = DIAGNOSTICOS.map(([nombre, categoria, descripcion, manifestaciones_visuales, sint]) => ({
   _id: new ObjectId(), nombre, categoria, descripcion, manifestaciones_visuales,
-  sintomas_ids: sint.map((s) => ref(S_, s, 'Síntoma')),
+  sintomas: sint.map((s) => ({ sintoma_id: ref(S_, s, 'Síntoma'), nombre: s })),
   tratamientos_ids: [],
 }));
 const DX_ = mapa(dxDocs, 'nombre');

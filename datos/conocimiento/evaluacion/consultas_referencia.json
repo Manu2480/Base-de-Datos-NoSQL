@@ -1,0 +1,85 @@
+{
+  "descripcion": "Conjunto de referencia del experimento de chunking. Para cada consulta: los documentos que la responden (cualquiera cuenta como acierto de documento) y un pasaje literal del corpus que contiene la respuesta (acierto de pasaje si un chunk recuperado lo contiene completo).",
+  "consultas": [
+    {
+      "id": "C1",
+      "consulta": "¿Qué enfermedades de la piel producen placas rojizas con escamas blanquecinas en codos y rodillas?",
+      "pone_a_prueba": "Síntomas a afección; dato localizado en un párrafo.",
+      "documentos_relevantes": ["psoriasis-en-placas__sintomas.txt", "psoriasis-en-placas__descripcion.txt", "plaque-psoriasis__overview_en.txt"],
+      "documento_pasaje": "psoriasis-en-placas__sintomas.txt",
+      "pasaje": "los codos y las rodillas son los sitios clásicos"
+    },
+    {
+      "id": "C2",
+      "consulta": "¿Cuál es el tratamiento tópico recomendado para la dermatitis atópica en niños?",
+      "pone_a_prueba": "Tratamiento y pauta pediátrica.",
+      "documentos_relevantes": ["dermatitis-atopica__tratamiento.txt", "transversal-corticoides-topicos__guia.txt", "transversal-embarazo-pediatria__guia.txt"],
+      "documento_pasaje": "dermatitis-atopica__tratamiento.txt",
+      "pasaje": "se prefieren corticoides de baja potencia, como la hidrocortisona al 1 %"
+    },
+    {
+      "id": "C3",
+      "consulta": "¿Por qué la epidermólisis ampollosa produce ampollas con traumatismos leves y cómo se cuidan las heridas?",
+      "pone_a_prueba": "Causa genética y cuidados en el mismo documento.",
+      "documentos_relevantes": ["epidermolisis-ampollosa__descripcion.txt", "epidermolisis-ampollosa__cuidados.txt", "epidermolysis-bullosa__overview_en.txt"],
+      "documento_pasaje": "epidermolisis-ampollosa__descripcion.txt",
+      "pasaje": "se forman ampollas y heridas con el roce, los golpes o incluso sin un traumatismo evidente"
+    },
+    {
+      "id": "C4",
+      "consulta": "¿En qué se diferencian el carcinoma basocelular y el carcinoma espinocelular?",
+      "pone_a_prueba": "Comparación entre dos temas; riesgo de mezclar temas en un mismo fragmento.",
+      "documentos_relevantes": ["carcinoma-espinocelular__descripcion.txt", "carcinoma-basocelular__descripcion.txt"],
+      "documento_pasaje": "carcinoma-espinocelular__descripcion.txt",
+      "pasaje": "Es más agresivo que el basocelular"
+    },
+    {
+      "id": "C5",
+      "consulta": "¿Qué características de una lesión pigmentada sugieren melanoma según la regla ABCDE?",
+      "pone_a_prueba": "Lista enumerativa que puede quedar partida entre fragmentos.",
+      "documentos_relevantes": ["transversal-regla-abcde__guia.txt", "general-abcde-rule__guide_en.txt", "melanoma__sintomas.txt"],
+      "documento_pasaje": "transversal-regla-abcde__guia.txt",
+      "pasaje": "A (Asimetría): si se traza una línea imaginaria por el medio, las dos mitades no son iguales"
+    },
+    {
+      "id": "C6",
+      "consulta": "¿Qué infecciones cutáneas se transmiten por contacto directo y cómo se tratan?",
+      "pone_a_prueba": "Información repartida en varios documentos (impétigo, escabiosis, tiña, verrugas).",
+      "documentos_relevantes": ["transversal-contacto-directo__guia.txt"],
+      "documento_pasaje": "transversal-contacto-directo__guia.txt",
+      "pasaje": "Se trata con permetrina en crema o ivermectina oral"
+    },
+    {
+      "id": "C7",
+      "consulta": "¿Qué antibióticos para el impétigo debe evitar una persona alérgica a la penicilina?",
+      "pone_a_prueba": "Contraindicaciones por alergia en el corpus (reformulada: ya no depende de los datos de un paciente).",
+      "documentos_relevantes": ["transversal-alergia-penicilina__guia.txt", "general-penicillin-allergy__guide_en.txt", "impetigo__tratamiento.txt"],
+      "documento_pasaje": "transversal-alergia-penicilina__guia.txt",
+      "pasaje": "la mupirocina tópica no es una penicilina"
+    },
+    {
+      "id": "C8",
+      "consulta": "¿Cómo se distingue visualmente la rosácea del acné?",
+      "pone_a_prueba": "Manifestaciones visuales de dos afecciones.",
+      "documentos_relevantes": ["rosacea__sintomas.txt"],
+      "documento_pasaje": "rosacea__sintomas.txt",
+      "pasaje": "la rosácea suele aparecer después de los 30 años, es más enrojecida y sensible, sin comedones"
+    },
+    {
+      "id": "C9",
+      "consulta": "¿Qué factores desencadenan los brotes de lupus eritematoso cutáneo y cómo se maneja la enfermedad?",
+      "pone_a_prueba": "Dos subtemas (causas y manejo) dentro de un mismo documento.",
+      "documentos_relevantes": ["lupus-eritematoso-cutaneo__tratamiento.txt", "cutaneous-lupus__overview_en.txt"],
+      "documento_pasaje": "lupus-eritematoso-cutaneo__tratamiento.txt",
+      "pasaje": "La radiación ultravioleta (UV) de la luz solar"
+    },
+    {
+      "id": "C10",
+      "consulta": "Me salen manchas blancas en la cara y las manos que no duelen, ¿qué podría ser?",
+      "pone_a_prueba": "Lenguaje coloquial; robustez semántica sin términos técnicos.",
+      "documentos_relevantes": ["transversal-diagnostico-diferencial-manchas-blancas__guia.txt", "vitiligo__sintomas.txt", "vitiligo__descripcion.txt", "vitiligo__overview_en.txt"],
+      "documento_pasaje": "transversal-diagnostico-diferencial-manchas-blancas__guia.txt",
+      "pasaje": "manchas de un blanco tiza o marfil, bien delimitadas"
+    }
+  ]
+}

@@ -4,7 +4,8 @@ from __future__ import annotations
 import logging
 import os
 import re
-from datetime import datetime
+import time
+from datetime import datetime, timezone
 from io import BytesIO
 from math import sqrt
 from typing import Any, Literal
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import OperationFailure, PyMongoError
 
 from .ai import active_embedding_model, embed_image, embed_texts, generate_answer
-from .chunking import STRATEGIES, chunk_text, split_sentences
+from .chunking import STRATEGIES, chunk_text, chunking_sentences
 from .clinical import router as clinical_router
 from .mongo import COLLECTIONS, close_client, get_database, normalize_for_mongo, serialize_document
 from .services.file_storage import stage_upload
@@ -42,7 +43,7 @@ app.include_router(clinical_router)
 class DocumentInput(BaseModel):
     nombre_archivo: str = Field(min_length=1, max_length=200)
     tipo_documento: str = "Texto"
-    idioma: str = "es"
+    idioma: Literal["es", "en"] = "es"
     contenido_texto: str = Field(min_length=1, max_length=1_000_000)
     fuente: str | None = None
 
@@ -75,7 +76,7 @@ class SearchInput(BaseModel):
     query: str = Field(min_length=1, max_length=4000)
     modo: Literal["text", "vector"] = "vector"
     estrategia_chunking: Literal["fixed-size", "sentence-aware", "semantic"] | None = None
-    idioma: str | None = None
+    idioma: Literal["es", "en"] | None = None
     fecha_desde: datetime | None = None
     fecha_hasta: datetime | None = None
     top_k: int = Field(default=5, ge=1, le=20)
@@ -379,10 +380,12 @@ def diagnoses_by_symptoms(symptoms: str = Query(min_length=1, max_length=300)) -
             {"nombre": {"$in": [re.compile(re.escape(name), re.IGNORECASE) for name in symptom_names]}}
         )
     )
-    symptom_ids = [item["_id"] for item in matching_symptoms]
+    # Síntomas embebidos como {sintoma_id, nombre}: se filtra por nombre con el
+    # índice multikey idx_dx_sintoma_nombre, sin $lookup a la colección sintomas.
+    names = [item["nombre"] for item in matching_symptoms]
     diagnoses = list(
         database["diagnosticos_dermatologicos"].find(
-            {"sintomas_ids": {"$in": symptom_ids}} if symptom_ids else {"_id": {"$exists": False}}
+            {"sintomas.nombre": {"$in": names}} if names else {"_id": {"$exists": False}}
         )
     )
     return {
@@ -453,7 +456,7 @@ def patient_history(patient_id: str) -> dict[str, Any]:
     patient = database["pacientes"].find_one({"_id": reference_id})
     if patient is None:
         raise HTTPException(status_code=404, detail="No se encontró el paciente.")
-    histories = list(database["historias_medicas"].find({"paciente_id": reference_id}))
+    histories = list(database["historias_medicas"].find({"paciente_id": reference_id}).sort("anio", 1))
     diagnoses = list(database["diagnosticos_asignados"].find({"paciente_id": reference_id}))
     laboratories = list(database["resultados_laboratorio"].find({"paciente_id": reference_id}))
     return {
@@ -668,7 +671,7 @@ def ingest_knowledge_document(payload: IngestInput) -> dict[str, Any]:
     chunks_to_insert: list[dict[str, Any]] = []
     for strategy in payload.estrategias:
         if strategy == "semantic":
-            sentences = split_sentences(text)
+            sentences = chunking_sentences(text)
             vectors = embed_texts(sentences)
             chunk_texts = chunk_text(text, strategy, vectors, payload.umbral_semantico)
         else:
@@ -704,36 +707,108 @@ def ingest_knowledge_document(payload: IngestInput) -> dict[str, Any]:
     }
 
 
+def log_query(
+    request: SearchInput,
+    modo: str,
+    results: list[dict[str, Any]],
+    started: float,
+    **extra: Any,
+) -> ObjectId | None:
+    """Store one document per query in `consultas`: retrieved chunks, score and rank.
+
+    The experiment (backend.evaluate_chunking) and the API share this log, so
+    Hit@k can be computed for any strategy from the stored rows. A failure to
+    log never breaks the search itself.
+    """
+    filters = {
+        key: value
+        for key, value in {
+            "idioma": request.idioma,
+            "fecha_desde": request.fecha_desde,
+            "fecha_hasta": request.fecha_hasta,
+        }.items()
+        if value is not None
+    }
+    document: dict[str, Any] = {
+        "texto": request.query,
+        "modo": modo,
+        "estrategia_chunking": request.estrategia_chunking,
+        "top_k": request.top_k,
+        "modelo": active_embedding_model(),
+        "origen": "api",
+        "filtros": filters,
+        "latencia_ms": round((time.perf_counter() - started) * 1000, 1),
+        "fecha": datetime.now(timezone.utc),
+        "resultados": [
+            {
+                "rank": rank,
+                "score": float(item.get("score") or 0.0),
+                **({"chunk_id": ObjectId(item["_id"])} if ObjectId.is_valid(str(item.get("_id"))) else {}),
+                **({"doc_id": ObjectId(item["doc_id"])} if ObjectId.is_valid(str(item.get("doc_id"))) else {}),
+                **({"nombre_archivo": item["nombre_archivo"]} if item.get("nombre_archivo") else {}),
+            }
+            for rank, item in enumerate(results, start=1)
+        ],
+        **extra,
+    }
+    try:
+        return get_database()["consultas"].insert_one(document).inserted_id
+    except (PyMongoError, HTTPException):
+        logger.warning("No se pudo registrar la consulta en la colección consultas.", exc_info=True)
+        return None
+
+
 @app.post("/api/search")
 def search(payload: SearchInput) -> dict[str, Any]:
+    started = time.perf_counter()
     if payload.modo == "text":
         results = _text_search(payload)
     else:
         get_database()
         vector = embed_texts([payload.query])[0]
         results = _vector_search(vector, payload)
-    return {"query": payload.query, "modo": payload.modo, "results": results}
+    query_id = log_query(payload, payload.modo, results, started)
+    return {
+        "query": payload.query,
+        "modo": payload.modo,
+        "consulta_id": str(query_id) if query_id else None,
+        "results": results,
+    }
 
 
 @app.post("/api/rag")
 def rag(payload: RagInput) -> dict[str, Any]:
+    started = time.perf_counter()
     get_database()
     query_vector = embed_texts([payload.query])[0]
     contexts = _vector_search(query_vector, payload)
+    log_query(payload, "rag", contexts, started)
     if not contexts:
         return {"query": payload.query, "answer": "No se encontró contexto pertinente.", "sources": []}
     answer = generate_answer(payload.query, contexts)
+    # Citas: cada [Fuente N] de la respuesta se acompaña del título y la URL del documento
+    doc_ids = [ObjectId(item["doc_id"]) for item in contexts if ObjectId.is_valid(str(item.get("doc_id")))]
+    documents = {
+        str(document["_id"]): document
+        for document in get_database()["documentos_conocimiento"].find(
+            {"_id": {"$in": doc_ids}}, {"titulo": 1, "fuente": 1, "nombre_archivo": 1}
+        )
+    }
     return {
         "query": payload.query,
         "answer": answer,
         "sources": [
             {
+                "n": index,
                 "document_id": item.get("doc_id"),
                 "chunk_id": item.get("_id"),
+                "titulo": documents.get(str(item.get("doc_id")), {}).get("titulo"),
+                "nombre_archivo": documents.get(str(item.get("doc_id")), {}).get("nombre_archivo"),
+                "fuente": documents.get(str(item.get("doc_id")), {}).get("fuente"),
                 "chunk_texto": item.get("chunk_texto"),
                 "score": item.get("score"),
             }
-            for item in contexts
+            for index, item in enumerate(contexts, start=1)
         ],
         "disclaimer": "Información de apoyo académico; no sustituye la valoración de un profesional de salud.",
     }
@@ -851,8 +926,8 @@ def endpoint_catalog() -> list[dict[str, str]]:
         {"method": "PATCH/DELETE", "path": "/api/collections/{nombre}/{id}", "purpose": "Actualizar o eliminar registros."},
         {"method": "POST", "path": "/api/documents", "purpose": "Crear un documento de conocimiento."},
         {"method": "POST", "path": "/api/ingest", "purpose": "Fragmentar, vectorizar e ingerir documentos."},
-        {"method": "POST", "path": "/api/search", "purpose": "Búsqueda textual o vectorial con filtros."},
-        {"method": "POST", "path": "/api/rag", "purpose": "Generar respuesta con contexto y fuentes."},
+        {"method": "POST", "path": "/api/search", "purpose": "Búsqueda textual o vectorial con filtros; cada búsqueda queda registrada en consultas con los chunks, su puntaje y su posición."},
+        {"method": "POST", "path": "/api/rag", "purpose": "Generar respuesta con contexto y fuentes citadas (título y URL de cada documento)."},
         {"method": "POST", "path": "/api/images", "purpose": "Guardar archivo en GridFS y registrar su embedding visual."},
         {"method": "GET", "path": "/api/images/{id}/file", "purpose": "Servir el archivo de imagen almacenado en GridFS."},
         {"method": "POST", "path": "/api/images/search", "purpose": "Buscar imágenes visualmente similares."},

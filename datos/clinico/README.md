@@ -44,7 +44,8 @@ python -m backend.load_conocimiento
 `01-esquema.js` borra y recrea las colecciones clínicas. Conserva `documentos_conocimiento`, `chunks`, `usuarios`, `consultas` y `evaluaciones`. Si se vuelve a correr, hay que ejecutar otra vez `python -m backend.load_conocimiento` para reenlazar los textos con los ObjectId nuevos.
 
 ## Datos de pacientes
-- 24 pacientes (2 fallecidos), 88 episodios, 71 diagnósticos asignados (viejos y vigentes),
+- 24 pacientes (2 fallecidos), 88 episodios en 84 historias (una por paciente y año, patrón bucket),
+  71 diagnósticos asignados (viejos y vigentes),
   92 exámenes de laboratorio (JSON y TXT: biopsias, cultivos, PCR, IgE, ALT, PASI…), 133 imágenes.
 - Secuencias clínicas reales incluidas: dermatitis atópica → impétigo / eccema herpético,
   psoriasis con metotrexato o anti-TNF → herpes zóster / celulitis, nevus → melanoma,

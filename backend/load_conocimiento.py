@@ -27,7 +27,7 @@ from bson import ObjectId
 from gridfs import GridFSBucket
 
 from .ai import active_embedding_model, embed_image, embed_texts
-from .chunking import STRATEGIES, chunk_text, split_sentences
+from .chunking import CHUNKING_VERSION, STRATEGIES, chunk_text, chunking_sentences
 from .init_db import initialize
 from .mongo import close_client, get_database
 
@@ -254,7 +254,8 @@ def ensure_chunks(database) -> None:
         text = (document.get("contenido_texto") or "").strip()
         if not text:
             continue
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        # El digest incluye la versión del chunking: si cambia, los chunks se regeneran.
+        digest = hashlib.sha256(f"{CHUNKING_VERSION}\n{text}".encode("utf-8")).hexdigest()
         kept_ids.append(document["_id"])
         current = database["chunks"].find_one(
             {"doc_id": document["_id"]},
@@ -290,7 +291,7 @@ def _chunk_rows(document: dict[str, Any], text: str, digest: str, model: str) ->
     rows: list[dict[str, Any]] = []
     for strategy in STRATEGIES:
         if strategy == "semantic":
-            sentences = split_sentences(text)
+            sentences = chunking_sentences(text)
             if not sentences:
                 continue
             parts = chunk_text(text, strategy, embed_texts(sentences))

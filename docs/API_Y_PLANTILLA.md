@@ -19,7 +19,7 @@ La aplicación usa FastAPI y PyMongo; el nombre de base por defecto es `vector_d
 
 | Requerimiento del informe | Endpoint implementado | Operación y colecciones |
 |---|---|---|
-| Buscar afecciones por síntomas | `GET /api/diagnoses?symptoms=picazón,descamación` | Busca `sintomas` y consulta `diagnosticos_dermatologicos.sintomas_ids`. |
+| Buscar afecciones por síntomas | `GET /api/diagnoses?symptoms=picazón,descamación` | Resuelve los nombres en `sintomas` y filtra `diagnosticos_dermatologicos` por el arreglo embebido `sintomas.nombre` (índice multikey, sin `$lookup`). |
 | Consultar tratamientos de una afección | `GET /api/diagnoses/{id}/treatments` | Consulta `tratamientos.diagnosticos_ids` y resuelve `medicamentos`. |
 | Analizar secuencias de diagnósticos | `GET /api/patients/{id}/diagnosis-sequence` | Ordena `diagnosticos_asignados` y resume transiciones observadas. |
 | Consultar historia clínica | `GET /api/patients/{id}/history` | Lee paciente, historias, diagnósticos asignados y laboratorios. |
@@ -70,7 +70,7 @@ La ingesta usa tres estrategias configurables. `fixed-size` delimita 256 unidade
 
 ## Inicialización e índices
 
-`backend/init_db.py` comprueba la conexión con `ping`, crea las 11 colecciones del dominio y las tres colecciones de soporte (`usuarios`, `consultas` y `evaluaciones`) para historial, trazabilidad y evaluación (14 en total). Aplica validadores `$jsonSchema` a `documentos_conocimiento`, `chunks` e `imagenes`, y crea índices de fecha/idioma, texto y referencias. La inicialización no elimina ni sobrescribe documentos existentes. No se define una clase Python por colección: los modelos Pydantic validan entradas HTTP y MongoDB valida documentos mediante `$jsonSchema`.
+`backend/init_db.py` comprueba la conexión con `ping`, crea las 11 colecciones del dominio y las tres colecciones de soporte (`usuarios`, `consultas` y `evaluaciones`) para historial, trazabilidad y evaluación (14 en total). Aplica validadores `$jsonSchema` a las 14 colecciones (los mismos de `datos/clinico/init/01-esquema.js`) y crea índices de fecha/idioma, texto y referencias. La inicialización no elimina ni sobrescribe documentos existentes. No se define una clase Python por colección: los modelos Pydantic validan entradas HTTP y MongoDB valida documentos mediante `$jsonSchema`.
 
 ## Paso a paso de conexión con MongoDB Atlas
 
@@ -172,7 +172,8 @@ Esta carga no genera los embeddings de los textos: `chunks` queda vacío hasta `
 | Buscar imágenes desde una imagen o descripción | `POST /api/images/search` / `POST /api/images/search-text` |
 | Guardar las últimas 50 consultas de un usuario | `GET/POST /api/users/{id}/queries` |
 | Responder con contexto y trazabilidad de fuentes | `POST /api/rag` |
-| Comparar estrategias con las mismas consultas | Ejecutar `POST /api/search` y `POST /api/rag` con `estrategia_chunking` fijo para cada variante |
+| Comparar estrategias con las mismas consultas | `python -m backend.evaluate_chunking` (Hit@k, MRR y pasaje completo por estrategia) o `POST /api/search` con `estrategia_chunking` fijo |
+| Trazabilidad de cada búsqueda | Cada `POST /api/search` y `POST /api/rag` guarda en `consultas` los chunks recuperados, su puntaje y su posición |
 
 ## Configuración segura y limitaciones
 
