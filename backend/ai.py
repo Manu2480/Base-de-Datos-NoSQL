@@ -245,16 +245,20 @@ def _prefer_english(question: str, idioma: str | None = None) -> bool:
         return True
     if re.search(r"\b(in english|en ingl[eé]s|englush|english)\b", question, re.IGNORECASE):
         return True
-    lower = f" {question.lower()} "
-    en_hits = sum(
-        word in lower
-        for word in (" what ", " how ", " why ", " when ", " symptoms ", " treatment ", " skin ", " rash ", " allergy ", " tell me ", " causes ")
-    )
-    es_hits = sum(
-        word in lower
-        for word in (" qué ", " que ", " cómo ", " como ", " cuál ", " cual ", " síntomas ", " sintomas ", " tratamiento ", " piel ", " manchas ")
-    )
-    return en_hits > es_hits
+    tokens = set(re.findall(r"[a-záéíóúñü]+", question.lower()))
+    en_words = {
+        "what", "how", "why", "when", "where", "which", "who", "show", "me", "the", "of",
+        "are", "is", "can", "do", "does", "image", "images", "photo", "photos", "picture",
+        "pictures", "please", "about", "with", "for", "symptoms", "treatment", "skin",
+        "rash", "allergy", "causes", "tell", "warts", "wart", "spots", "moles",
+    }
+    es_words = {
+        "qué", "que", "cómo", "como", "cuál", "cual", "cuáles", "cuales", "por", "para",
+        "de", "la", "el", "los", "las", "un", "una", "es", "son", "del", "muestra",
+        "mostrar", "foto", "fotos", "imagen", "imágenes", "síntomas", "sintomas",
+        "tratamiento", "piel", "manchas", "verrugas", "lunares", "enfermedad",
+    }
+    return len(tokens & en_words) > len(tokens & es_words)
 
 
 def generate_answer(
@@ -263,6 +267,7 @@ def generate_answer(
     *,
     visual_matches: list[dict[str, Any]] | None = None,
     idioma: str | None = None,
+    reference_image_count: int = 0,
 ) -> str:
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
@@ -319,6 +324,19 @@ def generate_answer(
                 "de referencia actual tiene un número limitado de fotografías (por lo que fotos con manos, "
                 "guantes, iluminación general o afecciones poco representadas pueden arrojar coincidencias "
                 "aproximadas) y que no sustituye una valoración médica presencial. "
+            )
+    elif reference_image_count > 0:
+        if use_english:
+            visual_guidance = (
+                f"The interface is already displaying {reference_image_count} reference images from the database "
+                "directly below your answer; do NOT say you cannot show images. Briefly introduce the reference "
+                "images shown below and summarize the key visual features from [Source N]. "
+            )
+        else:
+            visual_guidance = (
+                f"La interfaz ya está mostrando {reference_image_count} imágenes de referencia de la base justo "
+                "debajo de tu respuesta; NO digas que no puedes mostrar imágenes. Preséntalas brevemente y "
+                "describe los rasgos visuales clave según [Fuente N]. "
             )
     if use_english:
         system_msg = (

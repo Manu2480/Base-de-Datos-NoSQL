@@ -892,9 +892,16 @@ def _answer_or_notice(
     *,
     visual_matches: list[dict[str, Any]] | None = None,
     idioma: str | None = None,
+    reference_image_count: int = 0,
 ) -> str:
     try:
-        return generate_answer(question, contexts, visual_matches=visual_matches, idioma=idioma)
+        return generate_answer(
+            question,
+            contexts,
+            visual_matches=visual_matches,
+            idioma=idioma,
+            reference_image_count=reference_image_count,
+        )
     except HTTPException as exc:
         if exc.status_code != 503:
             raise
@@ -964,7 +971,7 @@ def rag(payload: RagInput) -> dict[str, Any]:
             "images": images,
         }
     question = _question_with_history(payload.query, payload.historial)
-    answer = _answer_or_notice(question, contexts, idioma=payload.idioma)
+    answer = _answer_or_notice(question, contexts, idioma=payload.idioma, reference_image_count=len(images))
     return {
         "query": payload.query,
         "consulta_id": str(query_id) if query_id else None,
@@ -1035,7 +1042,13 @@ async def ask(
             "disclaimer": "Información de apoyo académico; no sustituye la valoración de un profesional de salud.",
         }
     question = _question_with_history(pregunta.strip(), payload.historial)
-    answer = _answer_or_notice(question, contexts, visual_matches=similar or None, idioma=payload.idioma)
+    answer = _answer_or_notice(
+        question,
+        contexts,
+        visual_matches=similar or None,
+        idioma=payload.idioma,
+        reference_image_count=len(images) if not similar else 0,
+    )
     return {
         "query": pregunta,
         "consulta_id": str(query_id) if query_id else None,
