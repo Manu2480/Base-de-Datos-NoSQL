@@ -891,9 +891,10 @@ def _answer_or_notice(
     contexts: list[dict[str, Any]],
     *,
     visual_matches: list[dict[str, Any]] | None = None,
+    idioma: str | None = None,
 ) -> str:
     try:
-        return generate_answer(question, contexts, visual_matches=visual_matches)
+        return generate_answer(question, contexts, visual_matches=visual_matches, idioma=idioma)
     except HTTPException as exc:
         if exc.status_code != 503:
             raise
@@ -963,7 +964,7 @@ def rag(payload: RagInput) -> dict[str, Any]:
             "images": images,
         }
     question = _question_with_history(payload.query, payload.historial)
-    answer = _answer_or_notice(question, contexts)
+    answer = _answer_or_notice(question, contexts, idioma=payload.idioma)
     return {
         "query": payload.query,
         "consulta_id": str(query_id) if query_id else None,
@@ -1021,7 +1022,8 @@ async def ask(
         multimodal=bool(similar),
     )
     images = similar if similar else _images_from_sources(contexts)
-    if not images and supports_image_embeddings():
+    wants_images = bool(re.search(r"\b(muestra|mostrar|imagen|imágenes|foto|fotos|ver|show|image|images|photo|photos)\b", pregunta, re.IGNORECASE))
+    if not images and wants_images and supports_image_embeddings():
         images = _image_hits(embed_image_query(pregunta.strip()), pregunta.strip(), 4)
     if not contexts:
         return {
@@ -1033,7 +1035,7 @@ async def ask(
             "disclaimer": "Información de apoyo académico; no sustituye la valoración de un profesional de salud.",
         }
     question = _question_with_history(pregunta.strip(), payload.historial)
-    answer = _answer_or_notice(question, contexts, visual_matches=similar or None)
+    answer = _answer_or_notice(question, contexts, visual_matches=similar or None, idioma=payload.idioma)
     return {
         "query": pregunta,
         "consulta_id": str(query_id) if query_id else None,

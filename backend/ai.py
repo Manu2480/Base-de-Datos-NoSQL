@@ -240,17 +240,37 @@ def embed_image(image: bytes, content_type: str) -> list[float]:
     return vector[0]
 
 
+def _prefer_english(question: str, idioma: str | None = None) -> bool:
+    if (idioma or "").strip().lower() == "en":
+        return True
+    if re.search(r"\b(in english|en ingl[eé]s|englush|english)\b", question, re.IGNORECASE):
+        return True
+    lower = f" {question.lower()} "
+    en_hits = sum(
+        word in lower
+        for word in (" what ", " how ", " why ", " when ", " symptoms ", " treatment ", " skin ", " rash ", " allergy ", " tell me ", " causes ")
+    )
+    es_hits = sum(
+        word in lower
+        for word in (" qué ", " que ", " cómo ", " como ", " cuál ", " cual ", " síntomas ", " sintomas ", " tratamiento ", " piel ", " manchas ")
+    )
+    return en_hits > es_hits
+
+
 def generate_answer(
     question: str,
     contexts: list[dict[str, Any]],
     *,
     visual_matches: list[dict[str, Any]] | None = None,
+    idioma: str | None = None,
 ) -> str:
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise HTTPException(status_code=503, detail="Configure GROQ_API_KEY para generar respuestas RAG.")
+    use_english = _prefer_english(question, idioma)
+    source_label = "Source" if use_english else "Fuente"
     context_text = "\n\n".join(
-        f"[Fuente {index}: {item.get('nombre_archivo', item.get('doc_id', 'sin fuente'))}]\n"
+        f"[{source_label} {index}: {item.get('nombre_archivo', item.get('doc_id', 'sin fuente'))}]\n"
         f"{item['chunk_texto']}"
         for index, item in enumerate(contexts, start=1)
     )
@@ -261,43 +281,73 @@ def generate_answer(
         for index, item in enumerate(visual_matches, start=1):
             parts = []
             if item.get("diagnostico"):
-                parts.append(f"diagnóstico asociado: {item['diagnostico']}")
+                parts.append(f"{'associated diagnosis' if use_english else 'diagnóstico asociado'}: {item['diagnostico']}")
             if item.get("pie"):
-                parts.append(f"pie de figura: {item['pie']}")
+                parts.append(f"{'caption' if use_english else 'pie de figura'}: {item['pie']}")
             if item.get("archivo"):
-                parts.append(f"archivo: {item['archivo']}")
+                parts.append(f"{'file' if use_english else 'archivo'}: {item['archivo']}")
             score = item.get("score")
-            score_str = f" (similitud visual {score:.2f})" if isinstance(score, (int, float)) else ""
-            match_lines.append(f"- Imagen similar {index}{score_str}: " + "; ".join(parts))
-        visual_block = (
-            "\n\nCoincidencias visuales de la imagen adjunta (calculadas por el modelo multimodal "
-            "jina-clip-v2 en Atlas Vector Search):\n" + "\n".join(match_lines)
+            score_str = (
+                f" ({'visual similarity' if use_english else 'similitud visual'} {score:.2f})"
+                if isinstance(score, (int, float))
+                else ""
+            )
+            match_lines.append(f"- {'Similar image' if use_english else 'Imagen similar'} {index}{score_str}: " + "; ".join(parts))
+        if use_english:
+            visual_block = (
+                "\n\nVisual matches for the uploaded image (computed by multimodal jina-clip-v2 in Atlas Vector Search):\n"
+                + "\n".join(match_lines)
+            )
+            visual_guidance = (
+                "The user attached an image already vectorized by jina-clip-v2 and matched against the reference visual atlas; "
+                "do NOT say you cannot view or access the image, and do NOT claim visual signs you cannot directly confirm. "
+                "Instead: (1) report the closest reference matches and scores, (2) summarize their clinical features from [Source N] "
+                "so the user can compare visually, and (3) note that the current reference atlas is limited and does not replace a medical exam. "
+            )
+        else:
+            visual_block = (
+                "\n\nCoincidencias visuales de la imagen adjunta (calculadas por el modelo multimodal "
+                "jina-clip-v2 en Atlas Vector Search):\n" + "\n".join(match_lines)
+            )
+            visual_guidance = (
+                "El usuario adjuntó una fotografía que ya fue vectorizada por jina-clip-v2 y comparada con el "
+                "atlas visual de referencia; NO digas que no tienes acceso a la imagen, pero tampoco afirmes "
+                "que la foto del usuario presenta signos específicos (como humedad, pústulas o escamas) que "
+                "no puedes verificar directamente. En su lugar: (1) indica cuáles fueron las imágenes de "
+                "referencia más similares y su puntaje, (2) resume los rasgos clínicos de esas afecciones "
+                "según [Fuente N] para que el usuario los contraste visualmente, y (3) advierte que el atlas "
+                "de referencia actual tiene un número limitado de fotografías (por lo que fotos con manos, "
+                "guantes, iluminación general o afecciones poco representadas pueden arrojar coincidencias "
+                "aproximadas) y que no sustituye una valoración médica presencial. "
+            )
+    if use_english:
+        system_msg = (
+            "You are DermAssist, an academic dermatology RAG assistant. Reply strictly in English using only "
+            "the provided context and visual matches if present, even if partial. "
+            f"{visual_guidance}"
+            "If details are missing, say so without discarding what the context provides. "
+            "Cite sources as [Source N]. Use clear paragraphs or simple bullet points (avoid Markdown tables). "
+            "Remind the user this information is academic and does not replace professional medical advice."
         )
-        visual_guidance = (
-            "El usuario adjuntó una fotografía que ya fue vectorizada por jina-clip-v2 y comparada con el "
-            "atlas visual de referencia; NO digas que no tienes acceso a la imagen, pero tampoco afirmes "
-            "que la foto del usuario presenta signos específicos (como humedad, pústulas o escamas) que "
-            "no puedes verificar directamente. En su lugar: (1) indica cuáles fueron las imágenes de "
-            "referencia más similares y su puntaje, (2) resume los rasgos clínicos de esas afecciones "
-            "según [Fuente N] para que el usuario los contraste visualmente, y (3) advierte que el atlas "
-            "de referencia actual tiene un número limitado de fotografías (por lo que fotos con manos, "
-            "guantes, iluminación general o afecciones poco representadas pueden arrojar coincidencias "
-            "aproximadas) y que no sustituye una valoración médica presencial. "
+        user_msg = f"Context:\n{context_text}{visual_block}\n\nQuestion: {question}"
+    else:
+        system_msg = (
+            "Eres DermAssist, un asistente RAG académico de dermatología. Responde en español únicamente con "
+            "la información del contexto y las coincidencias visuales si las hay, incluso si es parcial. "
+            f"{visual_guidance}"
+            "Si falta algún dato para responder completamente, indícalo sin descartar lo que el contexto sí aporta. "
+            "Cita las fuentes como [Fuente N]. Usa párrafos claros o viñetas simples (evita tablas en Markdown). "
+            "La respuesta es informativa y no sustituye la valoración de un profesional de salud."
         )
-    prompt = (
-        "Responde en español únicamente con la información del contexto y las coincidencias visuales "
-        "si las hay, incluso si la información es parcial. "
-        f"{visual_guidance}"
-        "Si falta algún dato para responder completamente, indícalo sin descartar lo que el contexto sí aporta. "
-        "Cita las fuentes como [Fuente N]. Usa párrafos claros o viñetas simples (evita tablas en Markdown). "
-        "La respuesta es informativa y no sustituye la valoración de un profesional de salud.\n\n"
-        f"Contexto:\n{context_text}{visual_block}\n\nPregunta: {question}"
-    )
+        user_msg = f"Contexto:\n{context_text}{visual_block}\n\nPregunta: {question}"
     model = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
     for max_tokens in (2048, 4096):
         payload: dict[str, Any] = {
             "model": model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [
+                {"role": "system", "content": system_msg},
+                {"role": "user", "content": user_msg},
+            ],
             "temperature": 0.2,
             "max_tokens": max_tokens,
         }
