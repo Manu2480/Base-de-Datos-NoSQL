@@ -541,6 +541,40 @@ function renderResults(items, target) {
   `).join("");
 }
 
+function formatAnswerHtml(text) {
+  const inline = (line) => escapeHtml(line)
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  const lines = String(text || "").split(/\r?\n/);
+  const parts = [];
+  let inList = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || /^-{3,}$/.test(line)) {
+      if (inList) { parts.push("</ul>"); inList = false; }
+      continue;
+    }
+    if (/^#{1,4}\s+/.test(line)) {
+      if (inList) { parts.push("</ul>"); inList = false; }
+      parts.push(`<h4>${inline(line.replace(/^#{1,4}\s+/, ""))}</h4>`);
+    } else if (/^[-•*]\s+/.test(line)) {
+      if (!inList) { parts.push("<ul>"); inList = true; }
+      parts.push(`<li>${inline(line.replace(/^[-•*]\s+/, ""))}</li>`);
+    } else {
+      if (inList) { parts.push("</ul>"); inList = false; }
+      parts.push(`<p>${inline(line)}</p>`);
+    }
+  }
+  if (inList) parts.push("</ul>");
+  return parts.join("") || `<p>${escapeHtml(text)}</p>`;
+}
+
+function formatImageCaption(image) {
+  const title = image.diagnostico || image.pie || "";
+  const score = typeof image.score === "number" ? ` (${image.score.toFixed(2)})` : "";
+  return `${title}${score}`;
+}
+
 function formatSource(source, index) {
   const num = source.n || index + 1;
   const label = source.titulo || source.nombre_archivo || "documento";
@@ -568,7 +602,7 @@ async function submitSearch(mode) {
           <figcaption>${escapeHtml(image.pie)}</figcaption>
         </figure>
       `).join("");
-      output.innerHTML = `<article class="result-item"><strong>Respuesta</strong><p>${escapeHtml(result.answer)}</p>${images ? `<div class="answer-images">${images}</div>` : ""}</article>${(result.sources || []).map((source, index) => `<article class="result-item">${formatSource(source, index)}<p>${escapeHtml(source.chunk_texto)}</p></article>`).join("")}`;
+      output.innerHTML = `<article class="result-item"><strong>Respuesta</strong><div class="answer-body">${formatAnswerHtml(result.answer)}</div>${images ? `<div class="answer-images">${images}</div>` : ""}</article>${(result.sources || []).map((source, index) => `<article class="result-item">${formatSource(source, index)}<p>${escapeHtml(source.chunk_texto)}</p></article>`).join("")}`;
     } else {
       const result = await request("/api/search", jsonBody(payload));
       renderResults(result.results, output);
@@ -637,14 +671,14 @@ function renderChatBubble(role, html) {
 function renderChatAnswer(result) {
   const images = (result.images || []).map((image) => `
     <figure>
-      <img src="${escapeHtml(image.url)}" alt="${escapeHtml(image.pie)}">
-      <figcaption>${escapeHtml(image.pie)}</figcaption>
+      <img src="${escapeHtml(image.url)}" alt="${escapeHtml(formatImageCaption(image))}">
+      <figcaption>${escapeHtml(formatImageCaption(image))}</figcaption>
     </figure>
   `).join("");
   const sources = (result.sources || []).map((source, index) => `
     <li>${formatSource(source, index)} — ${escapeHtml((source.chunk_texto || "").slice(0, 220))}</li>
   `).join("");
-  return `<p>${escapeHtml(result.answer)}</p>${images ? `<div class="answer-images">${images}</div>` : ""}${sources ? `<ul class="sources">${sources}</ul>` : ""}`;
+  return `<div class="answer-body">${formatAnswerHtml(result.answer)}</div>${images ? `<div class="answer-images">${images}</div>` : ""}${sources ? `<ul class="sources">${sources}</ul>` : ""}`;
 }
 
 $("#ask-form").elements.image.addEventListener("change", (event) => {

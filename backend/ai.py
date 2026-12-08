@@ -274,10 +274,15 @@ def generate_answer(
             "jina-clip-v2 en Atlas Vector Search):\n" + "\n".join(match_lines)
         )
         visual_guidance = (
-            "El usuario adjuntó una fotografía que ya fue procesada por jina-clip-v2; NO digas que no "
-            "tienes acceso ni que no puedes ver la imagen. Explica a qué afecciones se asemeja según "
-            "las coincidencias visuales y la información del contexto, aclarando que es una orientación "
-            "académica basada en similitud visual y no un diagnóstico médico definitivo. "
+            "El usuario adjuntó una fotografía que ya fue vectorizada por jina-clip-v2 y comparada con el "
+            "atlas visual de referencia; NO digas que no tienes acceso a la imagen, pero tampoco afirmes "
+            "que la foto del usuario presenta signos específicos (como humedad, pústulas o escamas) que "
+            "no puedes verificar directamente. En su lugar: (1) indica cuáles fueron las imágenes de "
+            "referencia más similares y su puntaje, (2) resume los rasgos clínicos de esas afecciones "
+            "según [Fuente N] para que el usuario los contraste visualmente, y (3) advierte que el atlas "
+            "de referencia actual tiene un número limitado de fotografías (por lo que fotos con manos, "
+            "guantes, iluminación general o afecciones poco representadas pueden arrojar coincidencias "
+            "aproximadas) y que no sustituye una valoración médica presencial. "
         )
     prompt = (
         "Responde en español únicamente con la información del contexto y las coincidencias visuales "
