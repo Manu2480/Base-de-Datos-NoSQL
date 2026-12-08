@@ -293,19 +293,25 @@ def generate_answer(
         "La respuesta es informativa y no sustituye la valoración de un profesional de salud.\n\n"
         f"Contexto:\n{context_text}{visual_block}\n\nPregunta: {question}"
     )
-    response = _post_json(
-        "https://api.groq.com/openai/v1/chat/completions",
-        api_key,
-        {
-            "model": os.getenv("GROQ_MODEL", "llama-3.1-8b-instant"),
+    model = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
+    for max_tokens in (2048, 4096):
+        payload: dict[str, Any] = {
+            "model": model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.2,
-        },
-    )
-    try:
-        answer = response["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise HTTPException(status_code=502, detail="La respuesta del modelo de lenguaje no tiene el formato esperado.") from exc
-    if not isinstance(answer, str) or not answer.strip():
-        raise HTTPException(status_code=502, detail="El modelo de lenguaje devolvió una respuesta vacía.")
-    return answer
+            "max_tokens": max_tokens,
+        }
+        if model.startswith("openai/gpt-oss"):
+            payload["reasoning_effort"] = "low"
+        response = _post_json(
+            "https://api.groq.com/openai/v1/chat/completions",
+            api_key,
+            payload,
+        )
+        try:
+            answer = response["choices"][0]["message"].get("content")
+        except (KeyError, IndexError, TypeError) as exc:
+            raise HTTPException(status_code=502, detail="La respuesta del modelo de lenguaje no tiene el formato esperado.") from exc
+        if isinstance(answer, str) and answer.strip():
+            return answer
+    raise HTTPException(status_code=502, detail="El modelo de lenguaje devolvió una respuesta vacía.")

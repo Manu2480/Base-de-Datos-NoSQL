@@ -21,7 +21,14 @@ from gridfs.errors import NoFile
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import OperationFailure, PyMongoError
 
-from .ai import active_embedding_model, embed_image, embed_image_query, embed_texts, generate_answer
+from .ai import (
+    active_embedding_model,
+    embed_image,
+    embed_image_query,
+    embed_texts,
+    generate_answer,
+    supports_image_embeddings,
+)
 from .chunking import STRATEGIES, chunk_text, chunking_sentences
 from .clinical import router as clinical_router
 from .mongo import COLLECTIONS, close_client, get_database, normalize_for_mongo, serialize_document
@@ -1014,6 +1021,8 @@ async def ask(
         multimodal=bool(similar),
     )
     images = similar if similar else _images_from_sources(contexts)
+    if not images and supports_image_embeddings():
+        images = _image_hits(embed_image_query(pregunta.strip()), pregunta.strip(), 4)
     if not contexts:
         return {
             "query": pregunta,
