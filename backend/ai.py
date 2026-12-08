@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Literal
@@ -23,24 +24,38 @@ _TOKEN = re.compile(r"\w+", re.UNICODE)
 _jina_model = None
 
 
-def _post_json(url: str, api_key: str, payload: dict[str, Any]) -> dict[str, Any]:
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=45) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise HTTPException(
-            status_code=502, detail=f"El proveedor externo respondió HTTP {exc.code}."
-        ) from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise HTTPException(status_code=502, detail="No fue posible conectar con el proveedor externo.") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=502, detail="El proveedor externo devolvió una respuesta no válida.") from exc
+def _post_json(url: str, api_key: str, payload: dict[str, Any], *, retries: int = 4) -> dict[str, Any]:
+    body = json.dumps(payload).encode("utf-8")
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "User-Agent": "DermAssist/1.0",
+    }
+    for attempt in range(retries + 1):
+        request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code in {429, 500, 502, 503, 504} and attempt < retries:
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                try:
+                    wait = float(retry_after) if retry_after else 2.0 * (2**attempt)
+                except ValueError:
+                    wait = 2.0 * (2**attempt)
+                time.sleep(min(wait, 30.0))
+                continue
+            raise HTTPException(
+                status_code=502, detail=f"El proveedor externo respondió HTTP {exc.code}."
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            if attempt < retries:
+                time.sleep(min(2.0 * (2**attempt), 20.0))
+                continue
+            raise HTTPException(status_code=502, detail="No fue posible conectar con el proveedor externo.") from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=502, detail="El proveedor externo devolvió una respuesta no válida.") from exc
+    raise HTTPException(status_code=502, detail="No fue posible completar la solicitud al proveedor externo.")
 
 
 def active_embedding_backend() -> Literal["api", "local", "hash"]:

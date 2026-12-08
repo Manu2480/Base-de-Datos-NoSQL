@@ -1,0 +1,24 @@
+Fecha de la verificación: 2026-12-08 18:27 UTC
+Despliegue: MongoDB Atlas
+Versión del servidor: 8.0.40-patch-1d3ae863dea (gitVersion 1d3ae863dea4)
+Réplica: atlas-kd9lyl-shard-0 · nodos: ac-kheltug-shard-00-00.uts4n3d.mongodb.net:27017, ac-kheltug-shard-00-01.uts4n3d.mongodb.net:27017, ac-kheltug-shard-00-02.uts4n3d.mongodb.net:27017
+Base de datos: vector_db
+
+Colección                    Documentos  Validador
+chunks                            29574  doc_id, chunk_index, estrategia_chunking, chunk_texto, embedding, modelo, idioma, fecha
+consultas                            30  texto, modo, top_k, resultados, fecha
+diagnosticos_asignados               71  paciente_id, historia_medica_id, fecha_diagnostico, vigente
+diagnosticos_dermatologicos          26  nombre, categoria
+documentos_conocimiento             179  nombre_archivo, tipo_documento, idioma, contenido_texto, fecha
+evaluaciones                          3  experimento_id, estrategia_chunking, modelo, metricas, fecha
+historias_medicas                    84  paciente_id, anio, episodios, n_episodios
+imagenes                            165  archivo, embedding_visual, fecha_registro
+medicamentos                         32  nombre, principio_activo
+pacientes                            24  codigo_paciente, nombre_completo, fecha_nacimiento
+resultados_laboratorio               92  paciente_id, historia_medica_id, fecha, tipo_examen, formato, resultado
+sintomas                             43  nombre
+tratamientos                         34  nombre, diagnosticos_ids
+usuarios                              0  nombre, correo
+
+Índice chunks_vector_index en chunks: estado READY, 1024 dimensiones, cosine, filtros ['estrategia_chunking', 'idioma', 'fecha', 'modelo']
+Índice imagenes_vector_index en imagenes: estado READY, 1024 dimensiones, cosine, filtros ['diagnostico_id', 'paciente_id', 'modelo_embedding']
