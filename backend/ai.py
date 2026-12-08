@@ -240,7 +240,12 @@ def embed_image(image: bytes, content_type: str) -> list[float]:
     return vector[0]
 
 
-def generate_answer(question: str, contexts: list[dict[str, Any]]) -> str:
+def generate_answer(
+    question: str,
+    contexts: list[dict[str, Any]],
+    *,
+    visual_matches: list[dict[str, Any]] | None = None,
+) -> str:
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise HTTPException(status_code=503, detail="Configure GROQ_API_KEY para generar respuestas RAG.")
@@ -249,12 +254,39 @@ def generate_answer(question: str, contexts: list[dict[str, Any]]) -> str:
         f"{item['chunk_texto']}"
         for index, item in enumerate(contexts, start=1)
     )
+    visual_block = ""
+    visual_guidance = ""
+    if visual_matches:
+        match_lines = []
+        for index, item in enumerate(visual_matches, start=1):
+            parts = []
+            if item.get("diagnostico"):
+                parts.append(f"diagnóstico asociado: {item['diagnostico']}")
+            if item.get("pie"):
+                parts.append(f"pie de figura: {item['pie']}")
+            if item.get("archivo"):
+                parts.append(f"archivo: {item['archivo']}")
+            score = item.get("score")
+            score_str = f" (similitud visual {score:.2f})" if isinstance(score, (int, float)) else ""
+            match_lines.append(f"- Imagen similar {index}{score_str}: " + "; ".join(parts))
+        visual_block = (
+            "\n\nCoincidencias visuales de la imagen adjunta (calculadas por el modelo multimodal "
+            "jina-clip-v2 en Atlas Vector Search):\n" + "\n".join(match_lines)
+        )
+        visual_guidance = (
+            "El usuario adjuntó una fotografía que ya fue procesada por jina-clip-v2; NO digas que no "
+            "tienes acceso ni que no puedes ver la imagen. Explica a qué afecciones se asemeja según "
+            "las coincidencias visuales y la información del contexto, aclarando que es una orientación "
+            "académica basada en similitud visual y no un diagnóstico médico definitivo. "
+        )
     prompt = (
-        "Responde en español únicamente con la información del contexto, incluso si es parcial. "
+        "Responde en español únicamente con la información del contexto y las coincidencias visuales "
+        "si las hay, incluso si la información es parcial. "
+        f"{visual_guidance}"
         "Si falta algún dato para responder completamente, indícalo sin descartar lo que el contexto sí aporta. "
-        "Cita las fuentes como [Fuente N]. "
+        "Cita las fuentes como [Fuente N]. Usa párrafos claros o viñetas simples (evita tablas en Markdown). "
         "La respuesta es informativa y no sustituye la valoración de un profesional de salud.\n\n"
-        f"Contexto:\n{context_text}\n\nPregunta: {question}"
+        f"Contexto:\n{context_text}{visual_block}\n\nPregunta: {question}"
     )
     response = _post_json(
         "https://api.groq.com/openai/v1/chat/completions",

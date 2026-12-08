@@ -262,6 +262,7 @@ def _vector_search(
                 "idioma": 1,
                 "archivo": 1,
                 "archivo_file_id": 1,
+                "pie_figura": 1,
                 "descripcion_visual": 1,
                 "diagnostico_id": 1,
                 "nombre_archivo": document_name,
@@ -844,15 +845,32 @@ def _images_from_sources(contexts: list[dict[str, Any]], limit: int = 3) -> list
 
 def _image_hits(vector: list[float], query: str, limit: int) -> list[dict[str, Any]]:
     found = _vector_search(vector, SearchInput(query=query, top_k=limit), "imagenes")
+    dx_ids = [
+        ObjectId(item["diagnostico_id"])
+        for item in found
+        if ObjectId.is_valid(str(item.get("diagnostico_id") or ""))
+    ]
+    dx_names = (
+        {
+            str(doc["_id"]): doc.get("nombre", "")
+            for doc in get_database()["diagnosticos_dermatologicos"].find(
+                {"_id": {"$in": dx_ids}}, {"nombre": 1}
+            )
+        }
+        if dx_ids
+        else {}
+    )
     images = []
     for item in found:
         image_id = item.get("_id")
         if not image_id:
             continue
+        dx_id = str(item.get("diagnostico_id") or "")
         images.append(
             {
                 "id": str(image_id),
                 "archivo": item.get("archivo") or "",
+                "diagnostico": dx_names.get(dx_id, ""),
                 "pie": item.get("pie_figura") or "",
                 "score": item.get("score"),
                 "url": f"/api/images/{image_id}/file",
@@ -861,9 +879,14 @@ def _image_hits(vector: list[float], query: str, limit: int) -> list[dict[str, A
     return images
 
 
-def _answer_or_notice(question: str, contexts: list[dict[str, Any]]) -> str:
+def _answer_or_notice(
+    question: str,
+    contexts: list[dict[str, Any]],
+    *,
+    visual_matches: list[dict[str, Any]] | None = None,
+) -> str:
     try:
-        return generate_answer(question, contexts)
+        return generate_answer(question, contexts, visual_matches=visual_matches)
     except HTTPException as exc:
         if exc.status_code != 503:
             raise
@@ -972,6 +995,10 @@ async def ask(
         similar = _image_hits(embed_image(content, content_type), pregunta, 4)
         hints = []
         for item in similar[:2]:
+            if item.get("diagnostico"):
+                hints.append(item["diagnostico"])
+            if item.get("pie") and item["pie"] != "sin pie de figura":
+                hints.append(item["pie"])
             parts = [part for part in (item.get("archivo") or "").split("/") if part and part != "referencias"]
             if parts:
                 hints.append(parts[0].replace("-", " "))
@@ -997,7 +1024,7 @@ async def ask(
             "disclaimer": "Información de apoyo académico; no sustituye la valoración de un profesional de salud.",
         }
     question = _question_with_history(pregunta.strip(), payload.historial)
-    answer = _answer_or_notice(question, contexts)
+    answer = _answer_or_notice(question, contexts, visual_matches=similar or None)
     return {
         "query": pregunta,
         "consulta_id": str(query_id) if query_id else None,
