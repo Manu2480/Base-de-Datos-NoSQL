@@ -52,3 +52,7 @@ button.nav-link{background:transparent;border:0;width:100%;text-align:left;font:
 .file-name{font-size:11px;color:#8d7a96;align-self:center}
 #ask-form select{max-width:220px}
 .preset-menu{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.answer-body p{margin:0 0 8px;font-size:14px;line-height:1.55}
+.answer-body h4{margin:12px 0 6px;font:700 14px Manrope;color:var(--purple-deep)}
+.answer-body ul{margin:0 0 10px;padding-left:20px}
+.answer-body li{font-size:14px;line-height:1.55;margin:4px 0}
