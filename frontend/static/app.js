@@ -4,11 +4,65 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const TITLES = {
   resumen: "Centro de conocimiento dermatológico",
+  preguntar: "Preguntar al conocimiento",
   pacientes: "Pacientes",
   registro: "Registro clínico",
   consultas: "Consultas por colección",
+  nosql: "Consola NoSQL (solo lectura)",
   conocimiento: "Conocimiento y RAG",
 };
+
+const NOSQL_PRESETS = [
+  {
+    title: "Diagnósticos por síntoma (sin $lookup)",
+    coleccion: "diagnosticos_dermatologicos",
+    pipeline: [
+      { $match: { "sintomas.nombre": { $regex: "prurito", $options: "i" } } },
+      { $project: { nombre: 1, categoria: 1, sintomas: "$sintomas.nombre", _id: 0 } },
+      { $sort: { nombre: 1 } },
+    ],
+  },
+  {
+    title: "Pacientes por ciudad",
+    coleccion: "pacientes",
+    pipeline: [
+      { $group: { _id: "$lugar_residencia.ciudad", pacientes: { $sum: 1 } } },
+      { $sort: { pacientes: -1 } },
+    ],
+  },
+  {
+    title: "Documentos por idioma",
+    coleccion: "documentos_conocimiento",
+    pipeline: [
+      { $group: { _id: "$idioma", documentos: { $sum: 1 } } },
+      { $sort: { documentos: -1 } },
+    ],
+  },
+  {
+    title: "Fragmentos por estrategia",
+    coleccion: "chunks",
+    pipeline: [
+      { $group: { _id: "$estrategia_chunking", fragmentos: { $sum: 1 } } },
+      { $sort: { fragmentos: -1 } },
+    ],
+  },
+  {
+    title: "Fotos de una afección",
+    coleccion: "imagenes",
+    pipeline: [
+      { $match: { origen: "referencia", pie_figura: { $regex: "verruga", $options: "i" } } },
+      { $project: { pie_figura: 1, pdf_origen: 1, pagina: 1, archivo_file_id: 1 } },
+    ],
+  },
+  {
+    title: "Trazabilidad de consultas",
+    coleccion: "consultas",
+    pipeline: [
+      { $sort: { fecha: -1 } },
+      { $project: { texto: 1, modo: 1, estrategia_chunking: 1, modelo: 1, latencia_ms: 1, fecha: 1, _id: 0 } },
+    ],
+  },
+];
 
 const QUERIES = [
   { id: "patients", title: "Pacientes", path: "/api/patients", hint: "codigo_paciente, nombre_completo, lugar_residencia.ciudad, alergias.sustancia y pacientes vivos.", filters: [["codigo", "Código"], ["nombre", "Nombre"], ["ciudad", "Ciudad"], ["alergia", "Alergia"]], flag: ["solo_vivos", "Solo vivos"], columns: [["codigo_paciente", "Código"], ["nombre_completo", "Nombre"], ["lugar_residencia.ciudad", "Ciudad"]], example: { codigo: "DERM-0001", ciudad: "Manizales", solo_vivos: true } },
@@ -23,12 +77,13 @@ const QUERIES = [
   { id: "knowledge", title: "Documentos", path: "/api/knowledge-documents", hint: "tema, categoria, idioma y diagnostico_id.", filters: [["tema", "Tema"], ["categoria", "Categoría"], ["idioma", "Idioma"], ["diagnostico_id", "Diagnóstico (ObjectId)"]], columns: [["titulo", "Título"], ["tema", "Tema"], ["categoria", "Categoría"]], example: { tema: "psoriasis-en-placas", categoria: "descripcion" } },
   { id: "chunks", title: "Fragmentos", path: "/api/chunks", hint: "doc_id, estrategia_chunking e idioma. No devuelve el embedding.", filters: [["doc_id", "Documento (ObjectId)"], ["estrategia_chunking", "Estrategia", ["", "fixed-size", "sentence-aware", "semantic"]], ["idioma", "Idioma"]], columns: [["estrategia_chunking", "Estrategia"], ["chunk_index", "Índice"], ["chunk_texto", "Texto"]], example: { estrategia_chunking: "sentence-aware", idioma: "es" } },
   { id: "users", title: "Usuarios", path: "/api/users", hint: "nombre y correo.", filters: [["nombre", "Nombre"], ["correo", "Correo"]], columns: [["nombre", "Nombre"], ["correo", "Correo"]], example: { correo: "ucaldas.edu.co" } },
-  { id: "stored", title: "Consultas guardadas", path: "/api/stored-queries", hint: "Colección consultas. Aún no tiene atributos de filtro propios.", filters: [], columns: [["_id", "Id"]], example: {} },
-  { id: "evaluations", title: "Evaluaciones", path: "/api/evaluations", hint: "Colección evaluaciones. Aún no tiene atributos de filtro propios.", filters: [], columns: [["_id", "Id"]], example: {} },
+  { id: "stored", title: "Consultas guardadas", path: "/api/stored-queries", hint: "Colección consultas con trazabilidad de búsquedas y experimentos.", filters: [], columns: [["texto", "Consulta"], ["modo", "Modo"], ["estrategia_chunking", "Estrategia"], ["modelo", "Modelo"], ["latencia_ms", "Latencia (ms)"]], example: {} },
+  { id: "evaluations", title: "Evaluaciones", path: "/api/evaluations", hint: "Colección evaluaciones con métricas del experimento de chunking.", filters: [], columns: [["experimento_id", "Experimento"], ["estrategia_chunking", "Estrategia"], ["modelo", "Modelo"], ["metricas", "Métricas"]], example: {} },
 ];
 
 let activeQuery = QUERIES[0];
 let catalog = { patients: [], diagnoses: [], symptoms: [] };
+const chatHistory = [];
 
 const toast = (message) => {
   const node = $("#toast");
@@ -203,7 +258,7 @@ function queryParams(query, form) {
 
 function renderQuery(query) {
   activeQuery = query;
-  $$(".query-link").forEach((button) => button.classList.toggle("active", button.dataset.query === query.id));
+  $$("#query-menu .query-link").forEach((button) => button.classList.toggle("active", button.dataset.query === query.id));
   $("#query-title").textContent = query.title;
   $("#query-hint").textContent = query.hint;
   const fields = query.filters.map(([name, label, kind]) => {
@@ -486,6 +541,16 @@ function renderResults(items, target) {
   `).join("");
 }
 
+function formatSource(source, index) {
+  const num = source.n || index + 1;
+  const label = source.titulo || source.nombre_archivo || "documento";
+  const score = typeof source.score === "number" ? ` · similitud ${source.score.toFixed(3)}` : "";
+  const url = typeof source.fuente === "string" && /^https?:\/\//i.test(source.fuente)
+    ? ` (<a href="${escapeHtml(source.fuente)}" target="_blank" rel="noreferrer">fuente</a>)`
+    : (source.fuente ? ` (${escapeHtml(source.fuente)})` : "");
+  return `<strong>Fuente ${num}: ${escapeHtml(label)}${score}</strong>${url}`;
+}
+
 async function submitSearch(mode) {
   const form = new FormData($("#search-form"));
   const payload = Object.fromEntries(form.entries());
@@ -497,7 +562,13 @@ async function submitSearch(mode) {
   try {
     if (mode === "rag") {
       const result = await request("/api/rag", jsonBody(payload));
-      output.innerHTML = `<article class="result-item"><strong>Respuesta</strong><p>${escapeHtml(result.answer)}</p></article>${(result.sources || []).map((source, index) => `<article class="result-item"><strong>Fuente ${index + 1}</strong><p>${escapeHtml(source.chunk_texto)}</p></article>`).join("")}`;
+      const images = (result.images || []).map((image) => `
+        <figure>
+          <img src="${escapeHtml(image.url)}" alt="${escapeHtml(image.pie)}">
+          <figcaption>${escapeHtml(image.pie)}</figcaption>
+        </figure>
+      `).join("");
+      output.innerHTML = `<article class="result-item"><strong>Respuesta</strong><p>${escapeHtml(result.answer)}</p>${images ? `<div class="answer-images">${images}</div>` : ""}</article>${(result.sources || []).map((source, index) => `<article class="result-item">${formatSource(source, index)}<p>${escapeHtml(source.chunk_texto)}</p></article>`).join("")}`;
     } else {
       const result = await request("/api/search", jsonBody(payload));
       renderResults(result.results, output);
@@ -551,6 +622,102 @@ $("#image-upload-form").addEventListener("submit", async (event) => {
     form.reset();
   } catch (error) {
     showNotice("#image-upload-notice", error.message, true);
+  }
+});
+
+function renderChatBubble(role, html) {
+  const article = document.createElement("article");
+  article.className = `bubble ${role}`;
+  article.innerHTML = html;
+  const log = $("#chat-log");
+  log.append(article);
+  log.scrollTop = log.scrollHeight;
+}
+
+function renderChatAnswer(result) {
+  const images = (result.images || []).map((image) => `
+    <figure>
+      <img src="${escapeHtml(image.url)}" alt="${escapeHtml(image.pie)}">
+      <figcaption>${escapeHtml(image.pie)}</figcaption>
+    </figure>
+  `).join("");
+  const sources = (result.sources || []).map((source, index) => `
+    <li>${formatSource(source, index)} — ${escapeHtml((source.chunk_texto || "").slice(0, 220))}</li>
+  `).join("");
+  return `<p>${escapeHtml(result.answer)}</p>${images ? `<div class="answer-images">${images}</div>` : ""}${sources ? `<ul class="sources">${sources}</ul>` : ""}`;
+}
+
+$("#ask-form").elements.image.addEventListener("change", (event) => {
+  const file = event.target.files?.[0];
+  $("#file-name").textContent = file ? file.name : "";
+});
+
+$("#ask-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const pregunta = form.elements.pregunta.value.trim();
+  if (!pregunta) return;
+  const body = new FormData();
+  body.set("pregunta", pregunta);
+  body.set("historial", JSON.stringify(chatHistory));
+  if (form.elements.estrategia.value) body.set("estrategia_chunking", form.elements.estrategia.value);
+  if (form.elements.idioma.value) body.set("idioma", form.elements.idioma.value);
+  const file = form.elements.image.files?.[0];
+  if (file) body.set("image", file);
+  renderChatBubble("user", `<p>${escapeHtml(pregunta)}${file ? `<br><small>Foto: ${escapeHtml(file.name)}</small>` : ""}</p>`);
+  renderChatBubble("assistant", "<p>Buscando en la base…</p>");
+  const pending = $("#chat-log").lastElementChild;
+  form.elements.pregunta.value = "";
+  form.elements.image.value = "";
+  $("#file-name").textContent = "";
+  try {
+    const result = await request("/api/ask", { method: "POST", body });
+    pending.innerHTML = renderChatAnswer(result);
+    chatHistory.push({ rol: "usuario", texto: pregunta }, { rol: "asistente", texto: result.answer });
+    if (chatHistory.length > 6) chatHistory.splice(0, chatHistory.length - 6);
+  } catch (error) {
+    pending.innerHTML = `<p>${escapeHtml(error.message)}</p>`;
+  }
+});
+
+function loadNosqlPreset(index) {
+  const preset = NOSQL_PRESETS[index];
+  const form = $("#nosql-form");
+  form.elements.coleccion.value = preset.coleccion;
+  form.elements.pipeline.value = JSON.stringify(preset.pipeline, null, 2);
+  $$("#preset-menu .preset-link").forEach((button, buttonIndex) => {
+    button.classList.toggle("active", buttonIndex === index);
+  });
+}
+
+$("#preset-menu").innerHTML = NOSQL_PRESETS.map((preset, index) => `
+  <button class="query-link preset-link${index === 0 ? " active" : ""}" type="button" data-preset="${index}">${escapeHtml(preset.title)}</button>
+`).join("");
+$("#preset-menu").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-preset]");
+  if (button) loadNosqlPreset(Number(button.dataset.preset));
+});
+loadNosqlPreset(0);
+
+$("#nosql-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  let pipeline;
+  try {
+    pipeline = JSON.parse(form.elements.pipeline.value);
+  } catch {
+    $("#nosql-results").textContent = "El pipeline no es JSON válido.";
+    return;
+  }
+  $("#nosql-results").textContent = "Ejecutando…";
+  try {
+    const payload = Array.isArray(pipeline)
+      ? { coleccion: form.elements.coleccion.value.trim(), pipeline }
+      : { coleccion: form.elements.coleccion.value.trim(), filtro: pipeline };
+    const result = await request("/api/nosql", jsonBody(payload));
+    $("#nosql-results").textContent = JSON.stringify(result, null, 2);
+  } catch (error) {
+    $("#nosql-results").textContent = error.message;
   }
 });
 

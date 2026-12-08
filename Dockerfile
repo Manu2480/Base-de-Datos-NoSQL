@@ -1,12 +1,22 @@
 FROM python:3.12-slim
 
+ARG INSTALL_LOCAL_JINA=false
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    HF_HOME=/app/.cache/huggingface \
+    OMP_NUM_THREADS=8
 
 WORKDIR /app
 
-COPY backend/requirements.txt ./backend/requirements.txt
-RUN pip install --no-cache-dir -r backend/requirements.txt
+COPY backend/requirements.txt backend/requirements-local-jina.txt ./backend/
+RUN pip install --no-cache-dir -r backend/requirements.txt \
+    && if [ "$INSTALL_LOCAL_JINA" = "true" ]; then \
+        pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu \
+        && pip install --no-cache-dir -r backend/requirements-local-jina.txt \
+        && pip install --no-cache-dir --force-reinstall torchvision --index-url https://download.pytorch.org/whl/cpu \
+        && python -c "from transformers import AutoModel; AutoModel.from_pretrained('jinaai/jina-clip-v2', trust_remote_code=True)"; \
+    fi
 
 COPY backend ./backend
 COPY frontend ./frontend

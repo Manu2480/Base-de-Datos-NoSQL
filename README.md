@@ -94,7 +94,7 @@ docker compose down
 
 Por defecto se usa el MongoDB local del contenedor. Esta opción sirve para la API y las búsquedas convencionales; MongoDB Community no ofrece los índices `$vectorSearch` de Atlas. Para habilitar las búsquedas vectoriales, configure `DOCKER_MONGODB_URI` en el archivo `.env` con la URI de Atlas antes de iniciar Compose y cree allí los índices vectoriales siguiendo [scripts/create_atlas_vector_indexes.js](scripts/create_atlas_vector_indexes.js). En ese caso también hay que ejecutar en Atlas los scripts de `datos/clinico/init/` y `python -m backend.load_conocimiento`: el cargador de Compose solo llena el Mongo del contenedor. La URI de Docker tiene prioridad sobre `MONGODB_URI` para no cambiar la configuración de ejecución local.
 
-La ingesta que genera embeddings requiere `JINA_API_KEY`; las respuestas RAG también requieren `GROQ_API_KEY`. Añada esos valores al `.env` si va a usar esas funciones. No publique ese archivo ni lo incluya en la imagen Docker.
+La ingesta que genera embeddings usa `jina-clip-v2` (1024 dimensiones) a través de `JINA_API_KEY` (`EMBEDDING_BACKEND=auto` o `api`). Como contingencia sin cuotas de API, también puede ejecutar los pesos abiertos de `jinaai/jina-clip-v2` de forma local configurando `EMBEDDING_BACKEND=local` (instalando PyTorch CPU y `backend/requirements-local-jina.txt`, o construyendo Docker con `INSTALL_LOCAL_JINA=true`). Las respuestas redactadas RAG (`/api/rag` y `/api/ask`) requieren `GROQ_API_KEY`; sin esa clave, la aplicación igual recupera fragmentos e imágenes. No publique `.env` ni lo incluya en la imagen Docker.
 
 ## Mejoras tras la revisión de la Entrega I
 

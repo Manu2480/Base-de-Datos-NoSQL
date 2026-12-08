@@ -129,7 +129,7 @@ def run(top_k: int) -> Path:
             f"No hay chunks con el modelo {model}. Ejecute antes: python -m backend.load_conocimiento"
         )
 
-    query_vectors = embed_texts([item["consulta"] for item in reference])
+    query_vectors = embed_texts([item["consulta"] for item in reference], as_query=True)
     per_strategy: dict[str, list[dict[str, Any]]] = {}
     logging.getLogger("backend.main").setLevel(logging.ERROR)  # silence local-search fallback warnings
     for strategy in STRATEGIES:

@@ -1,0 +1,7 @@
+# Dependencias opcionales para ejecutar jinaai/jina-clip-v2 localmente (EMBEDDING_BACKEND=local).
+# Instale primero torch/torchvision (CPU):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+transformers>=4.46,<5
+einops>=0.7
+timm>=1.0
+pillow>=10

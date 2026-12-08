@@ -38,3 +38,17 @@ button.nav-link{background:transparent;border:0;width:100%;text-align:left;font:
 .query-menu{display:grid;align-content:start}
 @media(max-width:1050px){.query-layout,.profile-grid{grid-template-columns:1fr}.query-menu{display:flex}}
 @media(max-width:700px){.sidebar{position:static;width:auto;height:auto;padding:13px 16px;flex-direction:row;align-items:center;justify-content:space-between;border-right:0;border-bottom:1px solid var(--line)}.brand-mark{width:36px;height:36px}.nav-caption,.sidebar-note{display:none}.sidebar nav{display:flex}.nav-link{padding:9px}button.nav-link{width:auto;font-size:16px}.nav-link span{display:none}.main{margin-left:0;padding:0 15px 20px}.topbar{height:83px}.topbar h1{font-size:16px}.topbar .eyebrow{font-size:8px}.docs-link{font-size:10px}.hero{padding:27px 23px;min-height:280px}.hero h2{font-size:24px}.hero-art{opacity:.2;right:-100px}.stats-grid{grid-template-columns:repeat(2,1fr);gap:8px}.stat-card{padding:12px}.workspace-grid{gap:10px}.panel{padding:16px}.section-heading{margin-top:24px}.collection-grid{grid-template-columns:repeat(2,1fr)}.subtle{display:none}.form-row{grid-template-columns:1fr 1fr}.button-row .button{font-size:10px}footer{font-size:8px}}
+.chat-panel{display:flex;flex-direction:column;min-height:calc(100vh - 150px)}
+.chat-log{display:flex;flex-direction:column;gap:12px;overflow:auto;flex:1;margin-bottom:14px}
+.bubble{max-width:760px;border-radius:14px;padding:12px 14px}
+.bubble p{margin:0;font-size:14px;line-height:1.55}
+.bubble.user{align-self:flex-end;background:#fde4ee;color:#6d3d52}
+.bubble.assistant{align-self:flex-start;background:#fff;border:1px solid var(--line)}
+.answer-images{display:flex;gap:10px;overflow:auto;margin-top:10px}
+.answer-images figure{margin:0;min-width:160px}
+.answer-images img{width:180px;height:130px;object-fit:cover;border-radius:10px;background:#f7f2fc}
+.answer-images figcaption,.sources{font-size:11px;color:#8d7a96;margin-top:4px}
+.sources{padding-left:16px}
+.file-name{font-size:11px;color:#8d7a96;align-self:center}
+#ask-form select{max-width:220px}
+.preset-menu{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}

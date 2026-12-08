@@ -33,7 +33,10 @@ services:
         mongosh "mongodb://mongodb:27017/vector_db" --quiet /init/01-esquema.js /init/02-catalogo.js /init/03-pacientes.js
 
   api:
-    build: .
+    build:
+      context: .
+      args:
+        INSTALL_LOCAL_JINA: ${INSTALL_LOCAL_JINA:-false}
     restart: unless-stopped
     depends_on:
       mongodb:
@@ -45,6 +48,7 @@ services:
     environment:
       MONGODB_URI: ${DOCKER_MONGODB_URI:-mongodb://mongodb:27017/vector_db}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-vector_db}
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-auto}
       JINA_API_KEY: ${JINA_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-llama-3.1-8b-instant}

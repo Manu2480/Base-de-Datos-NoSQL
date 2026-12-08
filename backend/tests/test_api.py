@@ -8,7 +8,13 @@ from fastapi.testclient import TestClient
 from fastapi import HTTPException
 from pymongo.errors import OperationFailure
 
-from backend.ai import active_embedding_model
+from backend.ai import (
+    EMBEDDING_MODEL,
+    LOCAL_EMBEDDING_MODEL,
+    active_embedding_backend,
+    active_embedding_model,
+    supports_image_embeddings,
+)
 from backend.main import SearchInput, _search_filter, _text_search, _vector_search, app
 
 
@@ -41,6 +47,8 @@ class ApiContractTests(unittest.TestCase):
         for path in (
             "/api/search",
             "/api/rag",
+            "/api/ask",
+            "/api/nosql",
             "/api/ingest",
             "/api/images",
             "/api/images/search",
@@ -145,6 +153,47 @@ class ApiContractTests(unittest.TestCase):
                 with self.assertRaises(HTTPException) as raised:
                     _text_search(SearchInput(query="consulta"))
         self.assertEqual(raised.exception.status_code, 503)
+
+    def test_nosql_endpoint_enforces_allowlist_and_readonly_operators(self):
+        self.assertEqual(
+            self.client.post("/api/nosql", json={"coleccion": "no_existe", "filtro": {}}).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/nosql",
+                json={"coleccion": "pacientes", "filtro": {"$where": "this.x == 1"}},
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/nosql",
+                json={"coleccion": "pacientes", "pipeline": [{"$out": "otra"}]},
+            ).status_code,
+            422,
+        )
+
+    def test_ask_rejects_invalid_history_json(self):
+        response = self.client.post(
+            "/api/ask",
+            data={"pregunta": "¿Qué es la psoriasis?", "historial": "no-es-json"},
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_embedding_backend_selection(self):
+        with patch.dict(os.environ, {"EMBEDDING_BACKEND": "auto", "JINA_API_KEY": ""}, clear=False):
+            self.assertEqual(active_embedding_backend(), "hash")
+            self.assertEqual(active_embedding_model(), LOCAL_EMBEDDING_MODEL)
+            self.assertFalse(supports_image_embeddings())
+        with patch.dict(os.environ, {"EMBEDDING_BACKEND": "auto", "JINA_API_KEY": "demo"}, clear=False):
+            self.assertEqual(active_embedding_backend(), "api")
+            self.assertEqual(active_embedding_model(), EMBEDDING_MODEL)
+            self.assertTrue(supports_image_embeddings())
+        with patch.dict(os.environ, {"EMBEDDING_BACKEND": "local", "JINA_API_KEY": ""}, clear=False):
+            self.assertEqual(active_embedding_backend(), "local")
+            self.assertEqual(active_embedding_model(), EMBEDDING_MODEL)
+            self.assertTrue(supports_image_embeddings())
 
 
 if __name__ == "__main__":

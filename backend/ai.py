@@ -1,17 +1,18 @@
 # ENTREGA II
-"""Small HTTP clients for Jina embeddings and the Groq chat-completions API."""
+"""Embeddings (Jina API, local jina-clip-v2, or hash fallback) and Groq chat completions."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
+from io import BytesIO
 import json
 import math
 import os
 import re
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import HTTPException
 
@@ -19,6 +20,7 @@ EMBEDDING_MODEL = "jina-clip-v2"
 LOCAL_EMBEDDING_MODEL = "hash-local"
 EMBEDDING_DIMENSIONS = 1024
 _TOKEN = re.compile(r"\w+", re.UNICODE)
+_jina_model = None
 
 
 def _post_json(url: str, api_key: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -41,15 +43,33 @@ def _post_json(url: str, api_key: str, payload: dict[str, Any]) -> dict[str, Any
         raise HTTPException(status_code=502, detail="El proveedor externo devolvió una respuesta no válida.") from exc
 
 
+def active_embedding_backend() -> Literal["api", "local", "hash"]:
+    """Selects how embeddings are computed.
+
+    EMBEDDING_BACKEND accepts:
+    - "auto" (default): Jina HTTP API when JINA_API_KEY is set, otherwise hash-local.
+    - "api": Jina HTTP API (requires JINA_API_KEY).
+    - "local": open-weight jinaai/jina-clip-v2 via torch/transformers (no API quota).
+    - "hash": lightweight local bag-of-words fallback for development/testing.
+    """
+    configured = (os.getenv("EMBEDDING_BACKEND") or "auto").strip().lower()
+    if configured in {"api", "local", "hash"}:
+        return configured  # type: ignore[return-value]
+    return "api" if os.getenv("JINA_API_KEY") else "hash"
+
+
 def active_embedding_model() -> str:
-    return EMBEDDING_MODEL if os.getenv("JINA_API_KEY") else LOCAL_EMBEDDING_MODEL
+    return EMBEDDING_MODEL if active_embedding_backend() in {"api", "local"} else LOCAL_EMBEDDING_MODEL
+
+
+def supports_image_embeddings() -> bool:
+    return active_embedding_backend() in {"api", "local"}
 
 
 def local_text_embedding(text: str) -> list[float]:
     """1024-d hash of the words in the text, in the same slot the Jina vector uses.
 
-    It lets vector search run on local MongoDB before JINA_API_KEY is set.
-    With the key, embed_texts uses jina-clip-v2 and the corpus is rebuilt in that space.
+    It lets vector search run before JINA_API_KEY or EMBEDDING_BACKEND=local is set.
     """
     vector = [0.0] * EMBEDDING_DIMENSIONS
     tokens = _TOKEN.findall(text.lower())
@@ -65,10 +85,53 @@ def local_text_embedding(text: str) -> list[float]:
     return [value / norm for value in vector]
 
 
+def _local_jina():
+    """Open weights of jina-clip-v2 (1024-d) for local/offline execution without Jina quota."""
+    global _jina_model
+    if _jina_model is None:
+        try:
+            import torch
+            from transformers import AutoModel
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "EMBEDDING_BACKEND=local requiere torch y backend/requirements-local-jina.txt "
+                    "(transformers, einops, timm, pillow)."
+                ),
+            ) from exc
+        torch.set_num_threads(max(1, os.cpu_count() or 1))
+        _jina_model = AutoModel.from_pretrained("jinaai/jina-clip-v2", trust_remote_code=True)
+        _jina_model.eval()
+    return _jina_model
+
+
+def _rows(result: Any) -> list[list[float]]:
+    if hasattr(result, "detach"):
+        result = result.detach().cpu().tolist()
+    elif hasattr(result, "tolist"):
+        result = result.tolist()
+    if result and isinstance(result[0], (int, float)):
+        result = [result]
+    vectors: list[list[float]] = []
+    for row in result:
+        values = [float(value) for value in row]
+        if len(values) != EMBEDDING_DIMENSIONS or any(not math.isfinite(value) for value in values):
+            raise HTTPException(
+                status_code=502,
+                detail="jina-clip-v2 no devolvió un vector válido de 1024 dimensiones.",
+            )
+        vectors.append(values)
+    return vectors
+
+
 def _jina_api_key() -> str:
     key = os.getenv("JINA_API_KEY")
     if not key:
-        raise HTTPException(status_code=503, detail="Configure JINA_API_KEY para generar embeddings.")
+        raise HTTPException(
+            status_code=503,
+            detail="Configure JINA_API_KEY o use EMBEDDING_BACKEND=local para generar embeddings.",
+        )
     return key
 
 
@@ -88,28 +151,67 @@ def _get_vectors(payload: dict[str, Any]) -> list[list[float]]:
     return vectors
 
 
-def embed_texts(texts: list[str]) -> list[list[float]]:
+def embed_texts(texts: list[str], *, as_query: bool = False) -> list[list[float]]:
     if not texts:
         return []
-    if not os.getenv("JINA_API_KEY"):
+    backend = active_embedding_backend()
+    if backend == "hash":
         return [local_text_embedding(text) for text in texts]
-    vectors: list[list[float]] = []
+    if backend == "local":
+        import torch
+
+        model = _local_jina()
+        kwargs: dict[str, Any] = {"truncate_dim": None}
+        if as_query:
+            kwargs["task"] = "retrieval.query"
+        vectors: list[list[float]] = []
+        with torch.inference_mode():
+            for start in range(0, len(texts), 32):
+                encoded = model.encode_text(texts[start : start + 32], **kwargs)
+                vectors.extend(_rows(encoded))
+        if len(vectors) != len(texts):
+            raise HTTPException(status_code=502, detail="jina-clip-v2 devolvió una cantidad inesperada de embeddings.")
+        return vectors
+    vectors = []
     for start in range(0, len(texts), 64):
         batch = texts[start : start + 64]
-        batch_vectors = _get_vectors(
-            {
-                "model": EMBEDDING_MODEL,
-                "dimensions": EMBEDDING_DIMENSIONS,
-                "input": [{"text": text} for text in batch],
-            }
-        )
+        payload: dict[str, Any] = {
+            "model": EMBEDDING_MODEL,
+            "dimensions": EMBEDDING_DIMENSIONS,
+            "input": [{"text": text} for text in batch],
+        }
+        if as_query:
+            payload["task"] = "retrieval.query"
+        batch_vectors = _get_vectors(payload)
         if len(batch_vectors) != len(batch):
             raise HTTPException(status_code=502, detail="Jina devolvió una cantidad inesperada de embeddings.")
         vectors.extend(batch_vectors)
     return vectors
 
 
+def embed_image_query(text: str) -> list[float]:
+    """Text vector in the same 1024-d space as the stored photographs."""
+    return embed_texts([text], as_query=True)[0]
+
+
 def embed_image(image: bytes, content_type: str) -> list[float]:
+    backend = active_embedding_backend()
+    if backend == "local":
+        try:
+            from PIL import Image
+            import torch
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="EMBEDDING_BACKEND=local requiere Pillow y PyTorch para vectorizar imágenes.",
+            ) from exc
+        picture = Image.open(BytesIO(image)).convert("RGB")
+        with torch.inference_mode():
+            encoded = _local_jina().encode_image([picture], truncate_dim=None)
+        vectors = _rows(encoded)
+        if len(vectors) != 1:
+            raise HTTPException(status_code=502, detail="jina-clip-v2 no devolvió el embedding de la imagen.")
+        return vectors[0]
     encoded = base64.b64encode(image).decode("ascii")
     vector = _get_vectors(
         {
@@ -133,8 +235,9 @@ def generate_answer(question: str, contexts: list[dict[str, Any]]) -> str:
         for index, item in enumerate(contexts, start=1)
     )
     prompt = (
-        "Responde en español únicamente con la información del contexto. "
-        "Si el contexto no permite responder, indícalo. Cita las fuentes como [Fuente N]. "
+        "Responde en español únicamente con la información del contexto, incluso si es parcial. "
+        "Si falta algún dato para responder completamente, indícalo sin descartar lo que el contexto sí aporta. "
+        "Cita las fuentes como [Fuente N]. "
         "La respuesta es informativa y no sustituye la valoración de un profesional de salud.\n\n"
         f"Contexto:\n{context_text}\n\nPregunta: {question}"
     )

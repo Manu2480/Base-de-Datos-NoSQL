@@ -1,6 +1,7 @@
 # ENTREGA II
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -20,7 +21,7 @@ from gridfs.errors import NoFile
 from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import OperationFailure, PyMongoError
 
-from .ai import active_embedding_model, embed_image, embed_texts, generate_answer
+from .ai import active_embedding_model, embed_image, embed_image_query, embed_texts, generate_answer
 from .chunking import STRATEGIES, chunk_text, chunking_sentences
 from .clinical import router as clinical_router
 from .mongo import COLLECTIONS, close_client, get_database, normalize_for_mongo, serialize_document
@@ -90,8 +91,20 @@ class SearchInput(BaseModel):
         return normalized
 
 
+class TurnInput(BaseModel):
+    rol: Literal["usuario", "asistente"]
+    texto: str = Field(min_length=1, max_length=4000)
+
+
 class RagInput(SearchInput):
     modo: Literal["vector"] = "vector"
+    historial: list[TurnInput] = Field(default_factory=list)
+
+
+class NosqlInput(BaseModel):
+    coleccion: str = Field(min_length=1, max_length=80)
+    filtro: dict[str, Any] = Field(default_factory=dict)
+    pipeline: list[dict[str, Any]] | None = None
 
 
 class QueryHistoryInput(BaseModel):
@@ -765,7 +778,7 @@ def search(payload: SearchInput) -> dict[str, Any]:
         results = _text_search(payload)
     else:
         get_database()
-        vector = embed_texts([payload.query])[0]
+        vector = embed_texts([payload.query], as_query=True)[0]
         results = _vector_search(vector, payload)
     query_id = log_query(payload, payload.modo, results, started)
     return {
@@ -776,41 +789,248 @@ def search(payload: SearchInput) -> dict[str, Any]:
     }
 
 
+def _question_with_history(question: str, history: list[TurnInput]) -> str:
+    if not history:
+        return question
+    previous = "\n".join(f"{turn.rol}: {turn.texto}" for turn in history[-6:])
+    return f"Conversación previa:\n{previous}\n\nPregunta actual: {question}"
+
+
+def _images_from_sources(contexts: list[dict[str, Any]], limit: int = 3) -> list[dict[str, Any]]:
+    """Reference photographs for the primary diagnosis discussed in the retrieved passages."""
+    doc_ids: list[ObjectId] = []
+    for item in contexts[:4]:
+        raw = item.get("doc_id")
+        if isinstance(raw, str) and ObjectId.is_valid(raw):
+            raw = ObjectId(raw)
+        if isinstance(raw, ObjectId) and raw not in doc_ids:
+            doc_ids.append(raw)
+    if not doc_ids:
+        return []
+    database = get_database()
+    linked = {
+        document["_id"]: document.get("diagnostico_id")
+        for document in database["documentos_conocimiento"].find(
+            {"_id": {"$in": doc_ids}},
+            {"diagnostico_id": 1},
+        )
+    }
+    diagnosis_ids = []
+    for doc_id in doc_ids:
+        diagnosis_id = linked.get(doc_id)
+        if diagnosis_id is not None and diagnosis_id not in diagnosis_ids:
+            diagnosis_ids.append(diagnosis_id)
+    if not diagnosis_ids:
+        return []
+    found = list(
+        database["imagenes"].find(
+            {
+                "origen": "referencia",
+                "archivo_file_id": {"$ne": None},
+                "diagnostico_id": diagnosis_ids[0],
+            },
+            {"pie_figura": 1},
+        ).limit(limit)
+    )
+    return [
+        {
+            "id": str(item["_id"]),
+            "pie": item.get("pie_figura") or "",
+            "url": f"/api/images/{item['_id']}/file",
+        }
+        for item in found
+    ]
+
+
+def _image_hits(vector: list[float], query: str, limit: int) -> list[dict[str, Any]]:
+    found = _vector_search(vector, SearchInput(query=query, top_k=limit), "imagenes")
+    images = []
+    for item in found:
+        image_id = item.get("_id")
+        if not image_id:
+            continue
+        images.append(
+            {
+                "id": str(image_id),
+                "archivo": item.get("archivo") or "",
+                "pie": item.get("pie_figura") or "",
+                "score": item.get("score"),
+                "url": f"/api/images/{image_id}/file",
+            }
+        )
+    return images
+
+
+def _answer_or_notice(question: str, contexts: list[dict[str, Any]]) -> str:
+    try:
+        return generate_answer(question, contexts)
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        return (
+            "Encontré fragmentos en la base, pero falta la clave gratuita de Groq para redactar la respuesta. "
+            "Créela en console.groq.com y guárdela como GROQ_API_KEY."
+        )
+
+
+def _cited_sources(contexts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # Citas: cada [Fuente N] de la respuesta se acompaña del título y la URL del documento.
+    doc_ids = [ObjectId(item["doc_id"]) for item in contexts if ObjectId.is_valid(str(item.get("doc_id")))]
+    documents = (
+        {
+            str(document["_id"]): document
+            for document in get_database()["documentos_conocimiento"].find(
+                {"_id": {"$in": doc_ids}}, {"titulo": 1, "fuente": 1, "nombre_archivo": 1}
+            )
+        }
+        if doc_ids
+        else {}
+    )
+    return [
+        {
+            "n": index,
+            "document_id": item.get("doc_id"),
+            "chunk_id": item.get("_id"),
+            "titulo": documents.get(str(item.get("doc_id")), {}).get("titulo"),
+            "nombre_archivo": documents.get(str(item.get("doc_id")), {}).get("nombre_archivo")
+            or item.get("nombre_archivo"),
+            "fuente": documents.get(str(item.get("doc_id")), {}).get("fuente"),
+            "chunk_texto": item.get("chunk_texto"),
+            "score": item.get("score"),
+        }
+        for index, item in enumerate(contexts, start=1)
+    ]
+
+
+_FORBIDDEN_OPERATORS = {"$out", "$merge", "$function", "$accumulator", "$where"}
+
+
+def _reject_writes(value: Any) -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in _FORBIDDEN_OPERATORS:
+                raise HTTPException(status_code=422, detail="Solo se permiten consultas de lectura.")
+            _reject_writes(item)
+    elif isinstance(value, list):
+        for item in value:
+            _reject_writes(item)
+
+
 @app.post("/api/rag")
 def rag(payload: RagInput) -> dict[str, Any]:
     started = time.perf_counter()
     get_database()
-    query_vector = embed_texts([payload.query])[0]
+    query_vector = embed_texts([payload.query], as_query=True)[0]
     contexts = _vector_search(query_vector, payload)
-    log_query(payload, "rag", contexts, started)
+    query_id = log_query(payload, "rag", contexts, started)
+    images = _images_from_sources(contexts)
     if not contexts:
-        return {"query": payload.query, "answer": "No se encontró contexto pertinente.", "sources": []}
-    answer = generate_answer(payload.query, contexts)
-    # Citas: cada [Fuente N] de la respuesta se acompaña del título y la URL del documento
-    doc_ids = [ObjectId(item["doc_id"]) for item in contexts if ObjectId.is_valid(str(item.get("doc_id")))]
-    documents = {
-        str(document["_id"]): document
-        for document in get_database()["documentos_conocimiento"].find(
-            {"_id": {"$in": doc_ids}}, {"titulo": 1, "fuente": 1, "nombre_archivo": 1}
-        )
-    }
+        return {
+            "query": payload.query,
+            "consulta_id": str(query_id) if query_id else None,
+            "answer": "No se encontró contexto pertinente.",
+            "sources": [],
+            "images": images,
+        }
+    question = _question_with_history(payload.query, payload.historial)
+    answer = _answer_or_notice(question, contexts)
     return {
         "query": payload.query,
+        "consulta_id": str(query_id) if query_id else None,
         "answer": answer,
-        "sources": [
-            {
-                "n": index,
-                "document_id": item.get("doc_id"),
-                "chunk_id": item.get("_id"),
-                "titulo": documents.get(str(item.get("doc_id")), {}).get("titulo"),
-                "nombre_archivo": documents.get(str(item.get("doc_id")), {}).get("nombre_archivo"),
-                "fuente": documents.get(str(item.get("doc_id")), {}).get("fuente"),
-                "chunk_texto": item.get("chunk_texto"),
-                "score": item.get("score"),
-            }
-            for index, item in enumerate(contexts, start=1)
-        ],
+        "sources": _cited_sources(contexts),
+        "images": images,
         "disclaimer": "Información de apoyo académico; no sustituye la valoración de un profesional de salud.",
+    }
+
+
+@app.post("/api/ask")
+async def ask(
+    pregunta: str = Form(min_length=1, max_length=4000),
+    estrategia_chunking: str | None = Form(default=None),
+    idioma: str | None = Form(default=None),
+    historial: str = Form(default="[]"),
+    image: UploadFile | None = File(default=None),
+) -> dict[str, Any]:
+    started = time.perf_counter()
+    try:
+        history_raw = json.loads(historial or "[]")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail="El historial debe ser un JSON.") from exc
+    if not isinstance(history_raw, list):
+        raise HTTPException(status_code=422, detail="El historial debe ser una lista.")
+    payload = RagInput(
+        query=pregunta.strip(),
+        estrategia_chunking=estrategia_chunking or None,
+        idioma=idioma or None,
+        historial=[TurnInput.model_validate(item) for item in history_raw][-6:],
+    )
+    get_database()
+    similar: list[dict[str, Any]] = []
+    if image is not None and image.filename:
+        content, content_type = _read_image(image)
+        similar = _image_hits(embed_image(content, content_type), pregunta, 4)
+        hints = []
+        for item in similar[:2]:
+            parts = [part for part in (item.get("archivo") or "").split("/") if part and part != "referencias"]
+            if parts:
+                hints.append(parts[0].replace("-", " "))
+        if hints:
+            payload.query = f"{payload.query} {' '.join(dict.fromkeys(hints))}"
+    query_vector = embed_texts([payload.query], as_query=True)[0]
+    contexts = _vector_search(query_vector, payload)
+    query_id = log_query(
+        payload,
+        "rag",
+        contexts,
+        started,
+        multimodal=bool(similar),
+    )
+    images = similar if similar else _images_from_sources(contexts)
+    if not contexts:
+        return {
+            "query": pregunta,
+            "consulta_id": str(query_id) if query_id else None,
+            "answer": "No se encontró contexto pertinente en los documentos.",
+            "sources": [],
+            "images": images,
+            "disclaimer": "Información de apoyo académico; no sustituye la valoración de un profesional de salud.",
+        }
+    question = _question_with_history(pregunta.strip(), payload.historial)
+    answer = _answer_or_notice(question, contexts)
+    return {
+        "query": pregunta,
+        "consulta_id": str(query_id) if query_id else None,
+        "answer": answer,
+        "sources": _cited_sources(contexts),
+        "images": images,
+        "disclaimer": "Información de apoyo académico; no sustituye la valoración de un profesional de salud.",
+    }
+
+
+@app.post("/api/nosql")
+def run_readonly_query(payload: NosqlInput) -> dict[str, Any]:
+    if payload.coleccion not in COLLECTIONS:
+        raise HTTPException(status_code=404, detail="La colección no está habilitada.")
+    projection = {"embedding": 0, "embedding_visual": 0, "contenido_texto": 0}
+    if payload.pipeline is not None:
+        if not payload.pipeline or len(payload.pipeline) > 8:
+            raise HTTPException(status_code=422, detail="El pipeline debe tener entre 1 y 8 etapas.")
+        _reject_writes(payload.pipeline)
+        collection = get_database()[payload.coleccion]
+        documents = list(collection.aggregate([*payload.pipeline, {"$limit": 20}]))
+    else:
+        _reject_writes(payload.filtro)
+        collection = get_database()[payload.coleccion]
+        documents = list(collection.find(payload.filtro, projection).limit(20))
+    for document in documents:
+        document.pop("embedding", None)
+        document.pop("embedding_visual", None)
+        document.pop("contenido_texto", None)
+    return {
+        "coleccion": payload.coleccion,
+        "total_devuelto": len(documents),
+        "items": [serialize_document(item) for item in documents],
     }
 
 
@@ -904,7 +1124,7 @@ def get_image_file(image_id: str) -> Response:
 @app.post("/api/images/search-text")
 def search_images_by_text(payload: SearchInput) -> dict[str, Any]:
     get_database()
-    vector = embed_texts([payload.query])[0]
+    vector = embed_image_query(payload.query)
     return {
         "query": payload.query,
         "results": _vector_search(vector, payload, "imagenes"),
@@ -927,7 +1147,9 @@ def endpoint_catalog() -> list[dict[str, str]]:
         {"method": "POST", "path": "/api/documents", "purpose": "Crear un documento de conocimiento."},
         {"method": "POST", "path": "/api/ingest", "purpose": "Fragmentar, vectorizar e ingerir documentos."},
         {"method": "POST", "path": "/api/search", "purpose": "Búsqueda textual o vectorial con filtros; cada búsqueda queda registrada en consultas con los chunks, su puntaje y su posición."},
-        {"method": "POST", "path": "/api/rag", "purpose": "Generar respuesta con contexto y fuentes citadas (título y URL de cada documento)."},
+        {"method": "POST", "path": "/api/rag", "purpose": "Generar respuesta con contexto, imágenes de referencia y fuentes citadas (título y URL de cada documento)."},
+        {"method": "POST", "path": "/api/ask", "purpose": "Chat multimodal RAG con historial opcional y búsqueda por foto adjunta, con trazabilidad en consultas."},
+        {"method": "POST", "path": "/api/nosql", "purpose": "Ejecutar filtros find o pipelines aggregate de solo lectura sobre las colecciones habilitadas."},
         {"method": "POST", "path": "/api/images", "purpose": "Guardar archivo en GridFS y registrar su embedding visual."},
         {"method": "GET", "path": "/api/images/{id}/file", "purpose": "Servir el archivo de imagen almacenado en GridFS."},
         {"method": "POST", "path": "/api/images/search", "purpose": "Buscar imágenes visualmente similares."},

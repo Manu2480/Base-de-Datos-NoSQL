@@ -26,7 +26,7 @@ from typing import Any
 from bson import ObjectId
 from gridfs import GridFSBucket
 
-from .ai import active_embedding_model, embed_image, embed_texts
+from .ai import active_embedding_model, embed_image, embed_texts, supports_image_embeddings
 from .chunking import CHUNKING_VERSION, STRATEGIES, chunk_text, chunking_sentences
 from .init_db import initialize
 from .mongo import close_client, get_database
@@ -148,7 +148,7 @@ def load_reference_images(database, diagnosis_ids: dict[str, ObjectId]) -> None:
                 if diagnosis == primary or diagnosis in related
             ]
             vector_source = " ".join([*dict.fromkeys(linked_names), caption]).strip() or "referencia clínica"
-            if os.getenv("JINA_API_KEY"):
+            if supports_image_embeddings():
                 visual_embedding = embed_image(image_bytes, "image/jpeg")
             else:
                 visual_embedding = embed_texts([vector_source])[0]
@@ -294,13 +294,19 @@ def _chunk_rows(document: dict[str, Any], text: str, digest: str, model: str) ->
             sentences = chunking_sentences(text)
             if not sentences:
                 continue
-            parts = chunk_text(text, strategy, embed_texts(sentences))
+            sentence_vectors = embed_texts(sentences)
+            parts = chunk_text(text, strategy, sentence_vectors)
+            known = dict(zip(sentences, sentence_vectors))
+            missing = [part for part in parts if part.strip() and part not in known]
+            if missing:
+                known.update(zip(missing, embed_texts(missing)))
+            paired = [(part, known[part]) for part in parts if part.strip()]
         else:
-            parts = chunk_text(text, strategy)
-        parts = [part for part in parts if part.strip()]
-        if not parts:
+            parts = [part for part in chunk_text(text, strategy) if part.strip()]
+            paired = list(zip(parts, embed_texts(parts))) if parts else []
+        if not paired:
             continue
-        for index, (part, vector) in enumerate(zip(parts, embed_texts(parts))):
+        for index, (part, vector) in enumerate(paired):
             rows.append(
                 {
                     "doc_id": document["_id"],

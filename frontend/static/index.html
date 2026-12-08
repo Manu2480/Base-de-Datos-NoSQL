@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f7c5d5">
     <title>DermAssist · Sistema RAG NoSQL</title>
-    <link rel="stylesheet" href="/static/styles.css?v=6">
+    <link rel="stylesheet" href="/static/styles.css?v=7">
   </head>
   <body>
     <aside class="sidebar">
@@ -17,9 +17,11 @@
       <p class="nav-caption">ESPACIO DE TRABAJO</p>
       <nav>
         <button class="nav-link active" type="button" data-view="resumen">▦ <span>Resumen</span></button>
+        <button class="nav-link" type="button" data-view="preguntar">✦ <span>Preguntar</span></button>
         <button class="nav-link" type="button" data-view="pacientes">◉ <span>Pacientes</span></button>
         <button class="nav-link" type="button" data-view="registro">✎ <span>Registro</span></button>
         <button class="nav-link" type="button" data-view="consultas">⌕ <span>Consultas</span></button>
+        <button class="nav-link" type="button" data-view="nosql">⌘ <span>Consola NoSQL</span></button>
         <button class="nav-link" type="button" data-view="conocimiento">▤ <span>Conocimiento</span></button>
       </nav>
       <div class="sidebar-note">
@@ -39,8 +41,11 @@
           <div class="hero-copy">
             <span class="hero-label">SISTEMA RAG MULTIMODAL</span>
             <h2>Conocimiento organizado.<br><em>Respuestas fundamentadas.</em></h2>
-            <p>Cada sección del menú abre su propia vista: pacientes, registro clínico, consultas por colección y conocimiento RAG.</p>
-            <button class="button button-light" type="button" data-view="pacientes">Abrir pacientes <span>→</span></button>
+            <p>Cada sección del menú abre su propia vista: chat multimodal RAG, pacientes, registro clínico, consultas por colección, consola NoSQL y conocimiento.</p>
+            <div class="button-row">
+              <button class="button button-light" type="button" data-view="preguntar">Abrir chat RAG <span>→</span></button>
+              <button class="button button-light" type="button" data-view="pacientes">Abrir pacientes <span>→</span></button>
+            </div>
           </div>
           <div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="skin-icon">✳</div><span class="art-tag tag-top">vector_db</span><span class="art-tag tag-bottom">Jina CLIP · 1024d</span></div>
         </div>
@@ -58,6 +63,37 @@
           <div class="panel-heading"><div><span class="eyebrow">MODELO DOCUMENTAL</span><h2>Colecciones MongoDB</h2></div></div>
           <div class="collection-grid" id="collection-grid"><p class="muted">Conecta MongoDB para consultar el estado de las colecciones.</p></div>
         </section>
+      </section>
+
+      <section class="view" id="view-preguntar" hidden>
+        <div class="panel chat-panel">
+          <div id="chat-log" class="chat-log">
+            <article class="bubble assistant">
+              <p>Pregunta en español sobre una afección de la piel. Puedes adjuntar una foto: busco imágenes parecidas, respondo con citas verificables de los documentos y registro la consulta para trazabilidad.</p>
+            </article>
+          </div>
+          <form id="ask-form">
+            <textarea name="pregunta" rows="3" required placeholder="Ej. ¿Cómo se ve una verruga vulgar y cuál es su tratamiento?"></textarea>
+            <div class="button-row">
+              <label class="button button-outline">Foto
+                <input name="image" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+              </label>
+              <select name="estrategia" aria-label="Estrategia de fragmentos">
+                <option value="sentence-aware" selected>Sentence-aware</option>
+                <option value="">Todas las estrategias</option>
+                <option value="fixed-size">Fixed-size</option>
+                <option value="semantic">Semantic</option>
+              </select>
+              <select name="idioma" aria-label="Idioma del corpus">
+                <option value="">Español e inglés</option>
+                <option value="es">Solo español</option>
+                <option value="en">Solo inglés</option>
+              </select>
+              <span class="file-name" id="file-name"></span>
+              <button class="button button-primary" type="submit">Preguntar</button>
+            </div>
+          </form>
+        </div>
       </section>
 
       <section class="view" id="view-pacientes" hidden>
@@ -201,6 +237,20 @@
         </div>
       </section>
 
+      <section class="view" id="view-nosql" hidden>
+        <div class="panel">
+          <div class="panel-heading"><div><span class="eyebrow">LECTURA · AGGREGATION PIPELINE</span><h2>Consola MongoDB</h2></div></div>
+          <p class="muted">Edita un pipeline JSON y ejecútalo en modo solo lectura sobre cualquier colección habilitada (se bloquean operadores de escritura).</p>
+          <div class="query-menu preset-menu" id="preset-menu"></div>
+          <form id="nosql-form" class="stack-form">
+            <label>Colección<input name="coleccion" required value="pacientes"></label>
+            <label>Pipeline JSON<textarea name="pipeline" rows="10" required></textarea></label>
+            <button class="button button-primary" type="submit">Ejecutar</button>
+          </form>
+          <pre class="json-sample" id="nosql-results">El resultado aparece aquí.</pre>
+        </div>
+      </section>
+
       <section class="view" id="view-conocimiento" hidden>
         <section class="workspace-grid">
           <article class="panel" id="knowledge">
@@ -254,6 +304,6 @@
       <footer><span>DERMASSIST · BASES DE DATOS NoSQL</span><span>FastAPI · MongoDB · RAG</span></footer>
     </main>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="/static/app.js?v=6" defer></script>
+    <script src="/static/app.js?v=7" defer></script>
   </body>
 </html>
