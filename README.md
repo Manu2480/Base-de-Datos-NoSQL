@@ -104,6 +104,7 @@ El detalle, con los textos para el informe, está en [docs/ENTREGA_II_CAMBIOS.md
 - Validadores `$jsonSchema` en las 14 colecciones; `chunks` exige `idioma` y `fecha`.
 - Cada búsqueda queda registrada en `consultas` con los chunks, su puntaje y su posición.
 - Experimento de chunking medible: `python -m backend.evaluate_chunking` calcula Hit@1/3/5, MRR y pasaje completo por estrategia con el [conjunto de referencia](datos/conocimiento/evaluacion/consultas_referencia.json).
+- Evaluación automática con **RAGAS** (nota extra): instale `pip install -r backend/requirements-ragas.txt` y ejecute `python -m backend.evaluate_ragas` sobre los 20 pares de [dataset_ragas.json](datos/conocimiento/evaluacion/dataset_ragas.json) para medir `faithfulness`, `answer_relevancy` y `context_recall` y guardar los resultados en la colección `evaluaciones`.
 - Corpus documentado en [datos/conocimiento/CORPUS.md](datos/conocimiento/CORPUS.md) (`python scripts/resumen_corpus.py`).
 - Evidencia del clúster: `python scripts/verificar_atlas.py > docs/evidencia_atlas.txt`.
 

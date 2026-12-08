@@ -1,0 +1,145 @@
+{
+  "descripcion": "Dataset de evaluación automática con RAGAS (20 pares pregunta / ground_truth) basado en el corpus dermatológico de DermAssist.",
+  "pares": [
+    {
+      "id": "R01",
+      "tema": "psoriasis-en-placas",
+      "documento_fuente": "psoriasis-en-placas__sintomas.txt",
+      "pregunta": "¿Qué enfermedades de la piel producen placas rojizas con escamas blanquecinas en codos y rodillas?",
+      "ground_truth": "La psoriasis en placas produce parches de piel engrosada de color rojo con límites bien definidos cubiertos por escamas blanco plateadas, y sus localizaciones clásicas son los codos, las rodillas, el cuero cabelludo y la espalda baja."
+    },
+    {
+      "id": "R02",
+      "tema": "dermatitis-atopica",
+      "documento_fuente": "dermatitis-atopica__tratamiento.txt",
+      "pregunta": "¿Cuál es el tratamiento tópico recomendado para la dermatitis atópica en niños?",
+      "ground_truth": "Los pilares son la hidratación diaria con emolientes, baños cortos con agua tibia, evitar desencadenantes y aplicar corticoides tópicos durante los brotes; en niños y lactantes se prefieren corticoides de baja potencia como la hidrocortisona al 1 %, especialmente en cara y pliegues."
+    },
+    {
+      "id": "R03",
+      "tema": "epidermolisis-ampollosa",
+      "documento_fuente": "epidermolisis-ampollosa__descripcion.txt",
+      "pregunta": "¿Por qué la epidermólisis ampollosa produce ampollas con traumatismos leves y cómo se cuidan las heridas?",
+      "ground_truth": "La epidermólisis ampollosa es una enfermedad genética causada por mutaciones en proteínas estructurales de la piel que la vuelven muy frágil, formando ampollas y heridas ante roces o golpes leves. El cuidado requiere manipular la piel con extremo cuidado sin tracción, usar apósitos no adherentes y prevenir infecciones."
+    },
+    {
+      "id": "R04",
+      "tema": "carcinoma-espinocelular",
+      "documento_fuente": "carcinoma-espinocelular__descripcion.txt",
+      "pregunta": "¿En qué se diferencian el carcinoma basocelular y el carcinoma espinocelular?",
+      "ground_truth": "El carcinoma espinocelular se origina en queratinocitos de capas medias de la epidermis, es el segundo cáncer de piel más frecuente y es más agresivo que el basocelular porque crece más rápido y tiene mayor riesgo de diseminarse si no se trata; el basocelular crece más lentamente y rara vez hace metástasis."
+    },
+    {
+      "id": "R05",
+      "tema": "melanoma",
+      "documento_fuente": "transversal-regla-abcde__guia.txt",
+      "pregunta": "¿Qué características de una lesión pigmentada sugieren melanoma según la regla ABCDE?",
+      "ground_truth": "La regla ABCDE evalúa cinco signos de alerta: Asimetría (dos mitades desiguales), Bordes irregulares o mal definidos, Color variable dentro de la lesión, Diámetro mayor a 6 milímetros y Evolución o cambios con el tiempo."
+    },
+    {
+      "id": "R06",
+      "tema": "infecciones-contacto",
+      "documento_fuente": "transversal-contacto-directo__guia.txt",
+      "pregunta": "¿Qué infecciones cutáneas se transmiten por contacto directo y cómo se tratan?",
+      "ground_truth": "Entre ellas están el impétigo (tratado con mupirocina tópica o antibióticos orales), la escabiosis o sarna (tratada con permetrina en crema o ivermectina oral junto con los contactos cercanos), la tiña (antifúngicos) y las verrugas (ácido salicílico o crioterapia)."
+    },
+    {
+      "id": "R07",
+      "tema": "alergia-penicilina",
+      "documento_fuente": "transversal-alergia-penicilina__guia.txt",
+      "pregunta": "¿Qué antibióticos para el impétigo debe evitar una persona alérgica a la penicilina?",
+      "ground_truth": "Debe evitar los antibióticos de la familia de las penicilinas como penicilina V, amoxicilina, ampicilina, dicloxacilina, oxacilina y amoxicilina con ácido clavulánico (y tener precaución con ciertas cefalosporinas como cefalexina); la mupirocina tópica no es una penicilina y es alternativa tópica."
+    },
+    {
+      "id": "R08",
+      "tema": "rosacea",
+      "documento_fuente": "rosacea__sintomas.txt",
+      "pregunta": "¿Cómo se distingue visualmente la rosácea del acné?",
+      "ground_truth": "La rosácea suele aparecer después de los 30 años con enrojecimiento centrofacial persistente, telangiectasias, piel sensible y pápulas o pústulas sin comedones; en cambio el acné presenta comedones (puntos negros y blancos) además de pápulas, pústulas, nódulos o quistes en cara, pecho y espalda."
+    },
+    {
+      "id": "R09",
+      "tema": "lupus-eritematoso-cutaneo",
+      "documento_fuente": "lupus-eritematoso-cutaneo__tratamiento.txt",
+      "pregunta": "¿Qué factores desencadenan los brotes de lupus eritematoso cutáneo y cómo se maneja la enfermedad?",
+      "ground_truth": "Los brotes se desencadenan principalmente por la radiación ultravioleta (UV) solar o de algunas luces interiores, el tabaquismo y ciertos medicamentos. El manejo combina fotoprotección estricta, evitar desencadenantes y tratamiento tópico (corticoides o inhibidores de calcineurina) y sistémico (como hidroxicloroquina)."
+    },
+    {
+      "id": "R10",
+      "tema": "vitiligo",
+      "documento_fuente": "transversal-diagnostico-diferencial-manchas-blancas__guia.txt",
+      "pregunta": "Me salen manchas blancas en la cara y las manos que no duelen, ¿qué podría ser?",
+      "ground_truth": "Una causa principal es el vitíligo, que produce manchas de un blanco tiza o marfil bien delimitadas y a menudo simétricas por pérdida autoinmunitaria de melanocitos; otros diagnósticos diferenciales incluyen pitiriasis alba (bordes mal definidos con descamación fina) o pitiriasis versicolor."
+    },
+    {
+      "id": "R11",
+      "tema": "celulitis",
+      "documento_fuente": "celulitis__sintomas.txt",
+      "pregunta": "¿Cuáles son los síntomas característicos de la celulitis infecciosa en la piel?",
+      "ground_truth": "La celulitis produce una zona de piel enrojecida, caliente, hinchada y dolorosa al tacto, con bordes mal definidos que se extiende en horas o días; la piel puede verse tensa y brillante y acompañarse de ampollas, fiebre o escalofríos."
+    },
+    {
+      "id": "R12",
+      "tema": "herpes-zoster",
+      "documento_fuente": "herpes-zoster__tratamiento.txt",
+      "pregunta": "¿Cuándo deben iniciarse los antivirales en el herpes zóster y qué medicamentos se usan?",
+      "ground_truth": "Lo ideal es iniciar los antivirales orales en las primeras 72 horas desde la aparición de la erupción usando aciclovir, valaciclovir o famciclovir durante unos siete días, para acortar la enfermedad y reducir el riesgo de neuralgia posherpética."
+    },
+    {
+      "id": "R13",
+      "tema": "acne-vulgar",
+      "documento_fuente": "acne-vulgar__cuidados.txt",
+      "pregunta": "¿Qué precauciones exige la isotretinoína en el acné y por qué no debe combinarse con doxiciclina?",
+      "ground_truth": "La isotretinoína es teratogénica y está estrictamente contraindicada en el embarazo, requiere anticoncepción y controles de lípidos, enzimas hepáticas y salud mental; no debe combinarse con tetraciclinas como la doxiciclina por el riesgo de pseudotumor cerebri (hipertensión intracraneal benigna)."
+    },
+    {
+      "id": "R14",
+      "tema": "escabiosis",
+      "documento_fuente": "escabiosis__tratamiento.txt",
+      "pregunta": "¿Cómo se aplica la permetrina al 5 % para tratar la escabiosis y quiénes deben tratarse?",
+      "ground_truth": "La permetrina al 5 % en crema se aplica en todo el cuerpo del cuello a los pies (en niños pequeños y ancianos también cara y cuero cabelludo), se deja actuar de 8 a 14 horas, se enjuaga y suele repetirse una semana después; deben tratarse todos los contactos cercanos al mismo tiempo."
+    },
+    {
+      "id": "R15",
+      "tema": "tinea-pedis",
+      "documento_fuente": "tinea-pedis__tratamiento.txt",
+      "pregunta": "¿Qué antifúngicos se recomiendan para la tiña pedis y cuánto tiempo debe mantenerse el tratamiento?",
+      "ground_truth": "Se recomiendan antifúngicos tópicos como terbinafina en crema (1 a 4 semanas) o azoles como clotrimazol, miconazol, ketoconazol o econazol (4 semanas), continuando 1 a 2 semanas tras desaparecer los síntomas; los orales (terbinafina o itraconazol) se reservan para casos extensos o con afectación ungueal."
+    },
+    {
+      "id": "R16",
+      "tema": "alopecia-areata",
+      "documento_fuente": "alopecia-areata__descripcion.txt",
+      "pregunta": "¿Cuál es la causa de la alopecia areata y si el cabello puede volver a crecer?",
+      "ground_truth": "La alopecia areata es una enfermedad autoinmunitaria en la que el sistema inmunitario ataca por error los folículos pilosos produciendo parches circulares u ovalados bien delimitados; como los folículos no se destruyen, el cabello puede volver a crecer aunque la evolución es impredecible."
+    },
+    {
+      "id": "R17",
+      "tema": "alopecia-androgenetica",
+      "documento_fuente": "alopecia-androgenetica__tratamiento.txt",
+      "pregunta": "¿Qué tratamientos están aprobados para la alopecia androgenética y qué ocurre si se suspenden?",
+      "ground_truth": "El minoxidil tópico al 2 % o 5 % está aprobado para hombres y mujeres (resultados a los 3 a 6 meses) y la finasterida oral de 1 mg está aprobada para hombres al inhibir la conversión de testosterona a DHT; el efecto solo se mantiene con uso continuado y se pierde al suspender el tratamiento."
+    },
+    {
+      "id": "R18",
+      "tema": "candidiasis-cutanea",
+      "documento_fuente": "candidiasis-cutanea__sintomas.txt",
+      "pregunta": "¿Cómo se manifiesta la candidiasis cutánea en los pliegues de la piel?",
+      "ground_truth": "Se presenta como una erupción roja, húmeda y brillante en los pliegues cutáneos, con picazón y ardor, bordes nítidos y características lesiones satélite (pequeñas pápulas o pústulas aisladas cerca del área principal)."
+    },
+    {
+      "id": "R19",
+      "tema": "verruga-vulgar",
+      "documento_fuente": "verruga-vulgar__tratamiento.txt",
+      "pregunta": "¿Cuáles son las opciones de tratamiento más habituales para las verrugas vulgares y sus precauciones?",
+      "ground_truth": "Las opciones habituales son el ácido salicílico tópico diario tras baño tibio y limado suave (no aplicar en la cara, piel sana ni en personas con mala circulación o neuropatía diabética) y la crioterapia con nitrógeno líquido cada dos a tres semanas."
+    },
+    {
+      "id": "R20",
+      "tema": "dermatitis-contacto-alergica",
+      "documento_fuente": "dermatitis-contacto-alergica__descripcion.txt",
+      "pregunta": "¿Cuál es la diferencia entre la dermatitis de contacto irritante y la dermatitis de contacto alérgica?",
+      "ground_truth": "La dermatitis irritante es la más frecuente y se produce por daño directo a la piel tras el contacto con una sustancia irritante, mientras que la dermatitis alérgica de contacto ocurre cuando el sistema inmunitario se sensibiliza a un alérgeno específico y reacciona frente a él."
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+# Dependencias opcionales para la evaluación automática con RAGAS (nota extra).
+# Uso:
+#   pip install -r backend/requirements-ragas.txt
+#   python -m backend.evaluate_ragas
+ragas>=0.4,<1
