@@ -241,24 +241,30 @@ def embed_image(image: bytes, content_type: str) -> list[float]:
 
 
 def _prefer_english(question: str, idioma: str | None = None) -> bool:
-    if (idioma or "").strip().lower() == "en":
+    if re.search(r"\b(in english|en ingl[eé]s|englush)\b", question, re.IGNORECASE):
         return True
-    if re.search(r"\b(in english|en ingl[eé]s|englush|english)\b", question, re.IGNORECASE):
-        return True
+    if re.search(r"\b(en espa[ñn]ol|in spanish)\b", question, re.IGNORECASE):
+        return False
     tokens = set(re.findall(r"[a-záéíóúñü]+", question.lower()))
     en_words = {
         "what", "how", "why", "when", "where", "which", "who", "show", "me", "the", "of",
         "are", "is", "can", "do", "does", "image", "images", "photo", "photos", "picture",
         "pictures", "please", "about", "with", "for", "symptoms", "treatment", "skin",
-        "rash", "allergy", "causes", "tell", "warts", "wart", "spots", "moles",
+        "rash", "allergy", "causes", "tell", "warts", "wart", "spots", "moles", "medicine",
+        "medications", "recommend",
     }
     es_words = {
         "qué", "que", "cómo", "como", "cuál", "cual", "cuáles", "cuales", "por", "para",
         "de", "la", "el", "los", "las", "un", "una", "es", "son", "del", "muestra",
         "mostrar", "foto", "fotos", "imagen", "imágenes", "síntomas", "sintomas",
         "tratamiento", "piel", "manchas", "verrugas", "lunares", "enfermedad",
+        "medicamentos", "alergia", "recomiendame", "recomiéndame", "dime", "explica",
     }
-    return len(tokens & en_words) > len(tokens & es_words)
+    en_score = len(tokens & en_words)
+    es_score = len(tokens & es_words)
+    if en_score != es_score:
+        return en_score > es_score
+    return (idioma or "").strip().lower() == "en"
 
 
 def generate_answer(
@@ -268,11 +274,12 @@ def generate_answer(
     visual_matches: list[dict[str, Any]] | None = None,
     idioma: str | None = None,
     reference_image_count: int = 0,
+    language_source: str | None = None,
 ) -> str:
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise HTTPException(status_code=503, detail="Configure GROQ_API_KEY para generar respuestas RAG.")
-    use_english = _prefer_english(question, idioma)
+    use_english = _prefer_english(language_source or question, idioma)
     source_label = "Source" if use_english else "Fuente"
     context_text = "\n\n".join(
         f"[{source_label} {index}: {item.get('nombre_archivo', item.get('doc_id', 'sin fuente'))}]\n"

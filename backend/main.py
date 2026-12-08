@@ -893,6 +893,7 @@ def _answer_or_notice(
     visual_matches: list[dict[str, Any]] | None = None,
     idioma: str | None = None,
     reference_image_count: int = 0,
+    language_source: str | None = None,
 ) -> str:
     try:
         return generate_answer(
@@ -901,6 +902,7 @@ def _answer_or_notice(
             visual_matches=visual_matches,
             idioma=idioma,
             reference_image_count=reference_image_count,
+            language_source=language_source,
         )
     except HTTPException as exc:
         if exc.status_code != 503:
@@ -971,7 +973,13 @@ def rag(payload: RagInput) -> dict[str, Any]:
             "images": images,
         }
     question = _question_with_history(payload.query, payload.historial)
-    answer = _answer_or_notice(question, contexts, idioma=payload.idioma, reference_image_count=len(images))
+    answer = _answer_or_notice(
+        question,
+        contexts,
+        idioma=payload.idioma,
+        reference_image_count=len(images),
+        language_source=payload.query,
+    )
     return {
         "query": payload.query,
         "consulta_id": str(query_id) if query_id else None,
@@ -1048,6 +1056,7 @@ async def ask(
         visual_matches=similar or None,
         idioma=payload.idioma,
         reference_image_count=len(images) if not similar else 0,
+        language_source=pregunta.strip(),
     )
     return {
         "query": pregunta,
